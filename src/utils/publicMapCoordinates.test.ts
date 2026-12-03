@@ -1,4 +1,4 @@
-import { getPublicMapCoordinates, groupDonationsByPublicLocation } from './publicMapCoordinates';
+import { getPublicMapCoordinates, groupDonationsByPublicLocation, type PublicCoordinatesSource } from './publicMapCoordinates';
 
 describe('getPublicMapCoordinates', () => {
   it('exibe a coordenada de galpao institucional ativo', () => {
@@ -21,7 +21,7 @@ describe('getPublicMapCoordinates', () => {
       longitude: -46.63,
       pickup_address: 'Endereco privado de teste',
     };
-    expect(getPublicMapCoordinates(legacyResidential)).toBeNull();
+    expect(getPublicMapCoordinates(legacyResidential as unknown as PublicCoordinatesSource)).toBeNull();
   });
 
   it('aceita apenas coordenadas publicas validas', () => {
