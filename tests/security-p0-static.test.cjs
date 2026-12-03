@@ -52,18 +52,34 @@ test('diagnostic checks explicit roles and all expected sensitive privileges', (
 
 test('database service uses RPC for sensitive donation state transitions', () => {
   for (const rpc of [
-    'get_donation_pickup','create_donation_with_pickup_details',
+    'get_donation_pickup','get_donation_pickup_release_status','confirm_donation_pickup_release',
+    'create_donation_with_pickup_details',
     'reserve_donation','release_donation','complete_donation','delete_donation'
   ]) assert.ok(service.includes("supabase.rpc('" + rpc + "'"), 'Missing RPC: ' + rpc);
   for (const field of ['latitude','longitude','pickup_address','pickup_instructions']) {
     const publicColumns = service.match(/const PUBLIC_ITEM_COLUMNS = \[([\s\S]*?)\]\.join\(','\)/);
     assert.ok(publicColumns, 'PUBLIC_ITEM_COLUMNS missing');
     assert.doesNotMatch(publicColumns[1], new RegExp("['\\\"]" + field + "['\\\"]"));
+    const legacyColumns = service.match(/const LEGACY_SAFE_ITEM_COLUMNS = \[([\s\S]*?)\]\.join\(','\)/);
+    assert.ok(legacyColumns, 'LEGACY_SAFE_ITEM_COLUMNS missing');
+    assert.doesNotMatch(legacyColumns[1], new RegExp("['\\\"]" + field + "['\\\"]"));
   }
 });
 
+test('migration enforces explicit owner pickup release approval before sharing private address', () => {
+  assert.match(draft, /CREATE TABLE IF NOT EXISTS public\.item_pickup_release_approvals/i);
+  assert.match(normalized(draft), /alter table public\.item_pickup_release_approvals enable row level security/);
+  assert.match(normalized(draft), /revoke all on table public\.item_pickup_release_approvals from public, anon, authenticated/);
+  assert.match(normalized(draft), /check \(not is_third_party_address or owner_permission_confirmed\)/);
+  assert.match(normalized(draft), /delete from public\.item_pickup_release_approvals where item_id = v_id/);
+});
+
 test('migration requires explicit privileged RPC execution grants', () => {
-  for (const name of ['get_donation_pickup','create_donation_with_pickup_details','reserve_donation','release_donation','complete_donation','delete_donation']) {
+  for (const name of [
+    'confirm_donation_pickup_release','get_donation_pickup_release_status',
+    'get_donation_pickup','create_donation_with_pickup_details',
+    'reserve_donation','release_donation','complete_donation','delete_donation'
+  ]) {
     assert.match(draft, new RegExp('REVOKE ALL ON FUNCTION public\\.' + name + '\\(', 'i'));
     assert.match(draft, new RegExp('GRANT EXECUTE ON FUNCTION public\\.' + name + '\\(', 'i'));
   }

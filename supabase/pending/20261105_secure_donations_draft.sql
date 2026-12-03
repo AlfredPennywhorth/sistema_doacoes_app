@@ -91,10 +91,96 @@ WHERE pickup_address IS NOT NULL
    OR longitude IS NOT NULL
 ON CONFLICT (item_id) DO NOTHING;
 
--- 3. Acesso ao endereco e telefone somente do doador ou pessoa que reservou.
+-- 2b. Aprovacao explicita do doador/proprietario antes da liberacao do endereco.
+-- Somente funcoes SECURITY DEFINER enxergam a tabela de autorizacao.
+CREATE TABLE IF NOT EXISTS public.item_pickup_release_approvals (
+  item_id uuid PRIMARY KEY REFERENCES public.items(id) ON DELETE CASCADE,
+  reserved_by uuid NOT NULL,
+  approved_by uuid NOT NULL,
+  is_third_party_address boolean NOT NULL,
+  owner_permission_confirmed boolean NOT NULL DEFAULT false,
+  approved_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT valid_third_party_authorization
+    CHECK (NOT is_third_party_address OR owner_permission_confirmed)
+);
+ALTER TABLE public.item_pickup_release_approvals ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.item_pickup_release_approvals FROM PUBLIC, anon, authenticated;
+
+-- 3. Acesso ao endereco e telefone: doador ve o proprio; reservante somente apos aprovacao explicita.
+CREATE OR REPLACE FUNCTION public.confirm_donation_pickup_release(
+  p_item_id uuid,
+  p_is_third_party_address boolean,
+  p_owner_permission_confirmed boolean
+) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_donor uuid;
+  v_reserved_by uuid;
+  v_status text;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Autenticacao obrigatoria';
+  END IF;
+  IF p_is_third_party_address IS NULL OR p_owner_permission_confirmed IS NULL THEN
+    RAISE EXCEPTION 'Confirmacoes obrigatorias';
+  END IF;
+  IF p_is_third_party_address AND NOT p_owner_permission_confirmed THEN
+    RAISE EXCEPTION 'Autorizacao do proprietario ou responsavel obrigatoria';
+  END IF;
+
+  SELECT i.user_id, i.requested_by, i.status
+    INTO v_donor, v_reserved_by, v_status
+  FROM public.items AS i
+  WHERE i.id = p_item_id
+  FOR UPDATE;
+  IF NOT FOUND OR v_donor IS DISTINCT FROM auth.uid()
+    OR v_status IS DISTINCT FROM 'reserved' OR v_reserved_by IS NULL THEN
+    RETURN false;
+  END IF;
+
+  INSERT INTO public.item_pickup_release_approvals
+      (item_id, reserved_by, approved_by, is_third_party_address,
+       owner_permission_confirmed, approved_at)
+  VALUES (p_item_id, v_reserved_by, auth.uid(), p_is_third_party_address,
+          p_owner_permission_confirmed, now())
+  ON CONFLICT (item_id) DO UPDATE SET
+    reserved_by = EXCLUDED.reserved_by,
+    approved_by = EXCLUDED.approved_by,
+    is_third_party_address = EXCLUDED.is_third_party_address,
+    owner_permission_confirmed = EXCLUDED.owner_permission_confirmed,
+    approved_at = EXCLUDED.approved_at;
+  RETURN true;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.confirm_donation_pickup_release(uuid, boolean, boolean)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.confirm_donation_pickup_release(uuid, boolean, boolean)
+  TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_donation_pickup_release_status(p_item_id uuid)
+RETURNS TABLE (address_released boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.item_pickup_release_approvals a
+    WHERE a.item_id = i.id AND a.reserved_by = i.requested_by
+      AND a.approved_by = i.user_id AND a.approved_at IS NOT NULL
+  )
+  FROM public.items i
+  WHERE i.id = p_item_id AND i.status = 'reserved'
+    AND auth.uid() IS NOT NULL
+    AND (i.user_id = auth.uid() OR i.requested_by = auth.uid());
+$$;
+REVOKE ALL ON FUNCTION public.get_donation_pickup_release_status(uuid)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_donation_pickup_release_status(uuid)
+  TO authenticated;
+
 CREATE OR REPLACE FUNCTION public.get_donation_pickup(p_item_id uuid)
 RETURNS TABLE (pickup_address text, pickup_instructions text, donor_phone text)
 LANGUAGE sql
+STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
@@ -114,7 +200,16 @@ AS $$
     AND auth.uid() IS NOT NULL
     AND (
       i.user_id = auth.uid()
-      OR (i.requested_by = auth.uid() AND i.status = 'reserved')
+      OR (
+        i.requested_by = auth.uid() AND i.status = 'reserved'
+        AND EXISTS (
+          SELECT 1 FROM public.item_pickup_release_approvals AS a
+          WHERE a.item_id = i.id
+            AND a.reserved_by = i.requested_by
+            AND a.approved_by = i.user_id
+            AND (NOT a.is_third_party_address OR a.owner_permission_confirmed)
+        )
+      )
     );
 $$;
 REVOKE ALL ON FUNCTION public.get_donation_pickup(uuid) FROM PUBLIC, anon, authenticated;
@@ -234,14 +329,16 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := auth.uid();
-  v_affected int;
+  v_id uuid;
 BEGIN
   IF v_uid IS NULL THEN RAISE EXCEPTION 'Autenticacao obrigatoria'; END IF;
   UPDATE public.items
   SET status='reserved', requested_by=v_uid, reserved_at=now()
-  WHERE id=p_item_id AND status='available' AND user_id <> v_uid;
-  GET DIAGNOSTICS v_affected = ROW_COUNT;
-  RETURN v_affected = 1;
+  WHERE id=p_item_id AND status='available' AND user_id <> v_uid
+  RETURNING id INTO v_id;
+  IF v_id IS NULL THEN RETURN false; END IF;
+  DELETE FROM public.item_pickup_release_approvals WHERE item_id = v_id;
+  RETURN true;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.reserve_donation(uuid) FROM PUBLIC, anon, authenticated;
@@ -253,15 +350,17 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := auth.uid();
-  v_affected int;
+  v_id uuid;
 BEGIN
   IF v_uid IS NULL THEN RAISE EXCEPTION 'Autenticacao obrigatoria'; END IF;
   UPDATE public.items
   SET status='available', requested_by=NULL, reserved_at=NULL
   WHERE id=p_item_id AND status='reserved'
-    AND (requested_by=v_uid OR user_id=v_uid);
-  GET DIAGNOSTICS v_affected = ROW_COUNT;
-  RETURN v_affected = 1;
+    AND (requested_by=v_uid OR user_id=v_uid)
+  RETURNING id INTO v_id;
+  IF v_id IS NULL THEN RETURN false; END IF;
+  DELETE FROM public.item_pickup_release_approvals WHERE item_id = v_id;
+  RETURN true;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.release_donation(uuid) FROM PUBLIC, anon, authenticated;

@@ -1,5 +1,7 @@
--- DRAFT — NÃO EXECUTAR. Requer a migração base de privacidade (PR #5)
--- e backup restaurável + revisão/testes em banco isolado.
+-- DRAFT — NÃO EXECUTAR ISOLADAMENTE.
+-- NOTA DE CONSOLIDAÇÃO P0: este contrato de segunda confirmação foi unificado em
+-- supabase/pending/20261105_secure_donations_draft.sql para execução transacional única.
+-- Requer backup restaurável + revisão/testes em banco isolado.
 -- Implementa a SEGUNDA etapa: confirmação do doador antes da divulgação
 -- do endereço particular ao reservante. Não usa o aceite do frontend como controle.
 BEGIN;
