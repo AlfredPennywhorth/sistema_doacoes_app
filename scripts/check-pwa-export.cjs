@@ -24,9 +24,25 @@ for (const [label, regex] of mustContain) {
   if (!regex.test(html)) errors.push(`dist/index.html sem ${label}`);
 }
 
-for (const filename of ['manifest.json', 'service-worker.js', 'icon.png']) {
+for (const filename of ['manifest.json', 'service-worker.js', 'icon.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', '_headers']) {
   if (!fs.existsSync(path.join(dist, filename))) {
     errors.push(`dist/${filename} nao encontrado`);
+  }
+}
+
+// Em Cloudflare Pages, a presenca de 404.html desativa o fallback automatico de SPA.
+if (fs.existsSync(path.join(dist, '404.html'))) {
+  errors.push('dist/404.html nao deve existir para preservar o fallback SPA do Cloudflare Pages');
+}
+
+// Conferir cabecalhos minimos de seguranca em dist/_headers.
+const headersFile = path.join(dist, '_headers');
+if (fs.existsSync(headersFile)) {
+  const headersContent = fs.readFileSync(headersFile, 'utf8');
+  for (const headerName of ['X-Content-Type-Options:', 'Referrer-Policy:', 'Content-Security-Policy:']) {
+    if (!headersContent.includes(headerName)) {
+      errors.push(`dist/_headers sem diretiva ${headerName}`);
+    }
   }
 }
 
@@ -66,6 +82,14 @@ if (fs.existsSync(manifestFile)) {
     const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
     if (manifest.display !== 'standalone') errors.push('Manifesto deve ter display=standalone');
     if (!manifest.name || !manifest.short_name) errors.push('Manifesto sem nome ou nome curto');
+    if (!manifest.id) errors.push('Manifesto sem campo id');
+    const icons = Array.isArray(manifest.icons) ? manifest.icons : [];
+    const has192 = icons.some((icon) => icon.sizes === '192x192');
+    const has512 = icons.some((icon) => icon.sizes === '512x512' && icon.purpose === 'any');
+    const hasMaskable = icons.some((icon) => icon.sizes === '512x512' && icon.purpose === 'maskable');
+    if (!has192) errors.push('Manifesto sem icone 192x192');
+    if (!has512) errors.push('Manifesto sem icone 512x512 (any)');
+    if (!hasMaskable) errors.push('Manifesto sem icone 512x512 (maskable)');
   } catch {
     errors.push('Manifesto invalido');
   }
@@ -76,5 +100,5 @@ if (errors.length) {
   for (const error of errors) console.error(' - ' + error);
   process.exitCode = 1;
 } else {
-  console.log('Verificacao PWA APROVADA: HTML, manifesto, service worker, icone e bundle presentes.');
+  console.log('Verificacao PWA APROVADA: HTML, manifesto, service worker, cabecalhos, icones 192/512 e bundle presentes.');
 }
