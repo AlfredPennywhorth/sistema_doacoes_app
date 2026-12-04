@@ -1,4 +1,5 @@
-import { createWarehouse, getWarehouses, updateWarehouse } from '@/services/databaseService';
+import { useAuth } from '@/hooks/useAuth';
+import { createWarehouse, getProfile, getWarehouses, updateWarehouse } from '@/services/databaseService';
 import { geocodePublicWarehouse, type WarehouseGeocodeCandidate } from '@/utils/warehouseGeocoding';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -20,6 +21,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function AdminWarehouses() {
     const router = useRouter();
+    const { user, loading: authLoading } = useAuth();
+    // Guarda de interface para administradores. Não substitui as políticas RLS no banco de dados.
+    const [checkingAdmin, setCheckingAdmin] = useState(true);
+    const [isAdmin, setIsAdmin] = useState(false);
+    const [verifiedUserId, setVerifiedUserId] = useState<string | null>(null);
+
     const [warehouses, setWarehouses] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [modalVisible, setModalVisible] = useState(false);
@@ -72,12 +79,54 @@ export default function AdminWarehouses() {
         setLoading(false);
     }, []);
 
+    const userId = user?.id ?? null;
+    const isVerifiedAdmin = Boolean(userId && isAdmin && verifiedUserId === userId);
+
     useEffect(() => {
-        load();
-    }, [load]);
+        let active = true;
+        if (authLoading) return;
+
+        if (!userId) {
+            setIsAdmin(false);
+            setVerifiedUserId(null);
+            setCheckingAdmin(false);
+            setLoading(false);
+            return;
+        }
+
+        const verifyAdmin = async () => {
+            setCheckingAdmin(true);
+            setIsAdmin(false);
+            setVerifiedUserId(null);
+            try {
+                const profile = await getProfile(userId);
+                if (!active) return;
+                const admin = Boolean(profile?.is_admin);
+                setIsAdmin(admin);
+                setVerifiedUserId(userId);
+                setCheckingAdmin(false);
+                if (admin) {
+                    await load();
+                } else {
+                    setLoading(false);
+                }
+            } catch {
+                if (!active) return;
+                setIsAdmin(false);
+                setVerifiedUserId(userId);
+                setCheckingAdmin(false);
+                setLoading(false);
+            }
+        };
+
+        verifyAdmin();
+        return () => {
+            active = false;
+        };
+    }, [authLoading, userId, load]);
 
     const searchLocation = async () => {
-        if (geocoding || submitting || !activeModalRef.current) return;
+        if (!isVerifiedAdmin || geocoding || submitting || !activeModalRef.current) return;
         const searchedAddress = currentAddressRef.current;
         const version = ++requestVersion.current;
         const stillCurrent = () =>
@@ -110,6 +159,8 @@ export default function AdminWarehouses() {
     };
 
     const handleSave = async () => {
+        if (!isVerifiedAdmin) return;
+
         if (!name.trim() || !address.trim()) {
             setFormMessage('Preencha o nome do local e o endereço completo.');
             return;
@@ -156,9 +207,51 @@ export default function AdminWarehouses() {
     };
 
     const handleToggleActive = async (item: any) => {
+        if (!isVerifiedAdmin) return;
         const res = await updateWarehouse(item.id, { is_active: !item.is_active });
         if (res.success) load();
     };
+
+    if (authLoading || checkingAdmin || (userId && verifiedUserId !== userId)) {
+        return (
+            <SafeAreaView style={styles.container}>
+                <View style={styles.guardContainer}>
+                    <ActivityIndicator size="large" color="#003366" />
+                    <Text style={styles.guardSubtitle}>Verificando permissões de administrador...</Text>
+                </View>
+            </SafeAreaView>
+        );
+    }
+
+    if (!user || !isVerifiedAdmin) {
+        return (
+            <SafeAreaView style={styles.container}>
+                <View style={styles.header}>
+                    <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+                        <MaterialIcons name="arrow-back" size={24} color="#003366" />
+                    </TouchableOpacity>
+                    <View>
+                        <Text style={styles.headerTitle}>Gestão de Galpões</Text>
+                        <Text style={styles.headerSub}>Área administrativa</Text>
+                    </View>
+                </View>
+                <View style={styles.guardContainer}>
+                    <MaterialIcons name="lock-outline" size={56} color="#94a3b8" />
+                    <Text style={styles.guardTitle}>Acesso restrito a administradores</Text>
+                    <Text style={styles.guardSubtitle}>
+                        Você não possui permissão para gerenciar galpões institucionais.
+                    </Text>
+                    <TouchableOpacity
+                        accessibilityRole="button"
+                        style={styles.guardBackBtn}
+                        onPress={() => router.back()}
+                    >
+                        <Text style={styles.guardBackBtnText}>Voltar</Text>
+                    </TouchableOpacity>
+                </View>
+            </SafeAreaView>
+        );
+    }
 
     const renderWarehouse = ({ item }: { item: any }) => (
         <View style={[styles.card, !item.is_active && styles.cardInactive]}>
@@ -359,6 +452,24 @@ const styles = StyleSheet.create({
     backBtn: { marginRight: 16 },
     headerTitle: { fontSize: 20, fontWeight: 'bold', color: '#003366' },
     headerSub: { fontSize: 12, color: '#64748b' },
+
+    guardContainer: {
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 32,
+        gap: 12
+    },
+    guardTitle: { fontSize: 18, fontWeight: 'bold', color: '#0f172a', textAlign: 'center' },
+    guardSubtitle: { fontSize: 14, color: '#64748b', textAlign: 'center', maxWidth: 340 },
+    guardBackBtn: {
+        marginTop: 8,
+        paddingVertical: 12,
+        paddingHorizontal: 24,
+        backgroundColor: '#003366',
+        borderRadius: 12
+    },
+    guardBackBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
 
     list: { padding: 16 },
     card: {

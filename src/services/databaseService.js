@@ -383,6 +383,9 @@ export const getProfile = async (userId) => {
 
 // ─── Dashboard Stats ─────────────────────────────────────────────────────
 
+/**
+ * @param {{ category?: string; month?: string } | null} [filters]
+ */
 export const getDashboardStats = async (filters = null) => {
     try {
         const { data, error } = await supabase
@@ -390,6 +393,8 @@ export const getDashboardStats = async (filters = null) => {
             .select('id, category, status, collected_at, created_at');
 
         if (error) throw error;
+
+        const monthNames = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
         let filteredData = data;
         if (filters) {
@@ -412,8 +417,6 @@ export const getDashboardStats = async (filters = null) => {
             allMonths: [],
             total: filteredData.length
         };
-
-        const monthNames = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
         // Coletar todos os meses possíveis do dataset original (sem filtros) para o seletor
         const monthsSet = new Set();
