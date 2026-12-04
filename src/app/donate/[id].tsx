@@ -30,9 +30,11 @@ export default function DonationDetailScreen() {
     const [thirdPartyAddress, setThirdPartyAddress] = useState(false);
     const [ownerPermission, setOwnerPermission] = useState(false);
     const [feedback, setFeedback] = useState<{ type: FeedbackType; message: string } | null>(null);
+    const [imageFailed, setImageFailed] = useState(false);
 
     const loadItem = React.useCallback(async () => {
         setLoading(true);
+        setImageFailed(false);
         const data = await getDonationById(id as string);
         setItem(data);
 
@@ -230,11 +232,29 @@ export default function DonationDetailScreen() {
             <ScrollView contentContainerStyle={styles.content}>
                 {/* Imagem */}
                 <View style={styles.imageBox}>
-                    {item.image_url ? (
-                        <Image source={{ uri: item.image_url }} style={styles.image} resizeMode="cover" />
+                    {item.image_url && !imageFailed ? (
+                        <Image
+                            source={{ uri: item.image_url }}
+                            style={styles.image}
+                            resizeMode="cover"
+                            accessibilityLabel={`Foto do item ${item.title}`}
+                            onError={() => setImageFailed(true)}
+                        />
                     ) : (
-                        <View style={styles.imagePlaceholder}>
-                            <MaterialIcons name="image-not-supported" size={64} color="#cbd5e1" />
+                        <View
+                            style={styles.imagePlaceholder}
+                            accessible={true}
+                            accessibilityLabel={imageFailed ? 'Foto indisponível' : 'Item sem foto'}
+                        >
+                            <MaterialIcons name="image-not-supported" size={56} color="#94a3b8" />
+                            <Text style={styles.noPhotoTitle}>
+                                {imageFailed ? 'Foto indisponível' : 'Item sem foto'}
+                            </Text>
+                            <Text style={styles.noPhotoHint}>
+                                {imageFailed
+                                    ? 'Não foi possível carregar a imagem deste item.'
+                                    : 'O doador cadastrou este item sem imagem.'}
+                            </Text>
                         </View>
                     )}
                     <View style={[
@@ -506,7 +526,9 @@ const styles = StyleSheet.create({
     content: { paddingBottom: 120 },
     imageBox: { width: '100%', height: 300, backgroundColor: '#f1f5f9', position: 'relative' },
     image: { width: '100%', height: '100%' },
-    imagePlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    imagePlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, gap: 8 },
+    noPhotoTitle: { fontSize: 16, fontWeight: '700', color: '#475569' },
+    noPhotoHint: { fontSize: 13, color: '#64748b', textAlign: 'center' },
     badge: {
         position: 'absolute', bottom: 16, left: 16,
         backgroundColor: '#059669', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8,
