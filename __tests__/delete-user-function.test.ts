@@ -58,11 +58,19 @@ describe("delete-user edge handler", () => {
     expect(adminClient.auth.admin.deleteUser).not.toHaveBeenCalled();
   });
 
-  it("deletes files, runs RPC cleanup and deletes auth user on success", async () => {
+  it("deletes owned files, runs RPC cleanup and deletes auth user on success", async () => {
     const removeMock = jest
       .fn()
       .mockResolvedValue({ data: [{ name: "ok" }], error: null });
-    const rpcMock = jest.fn().mockResolvedValue({ data: null, error: null });
+    const rpcMock = jest.fn().mockImplementation((fn: string) => {
+      if (fn === "get_owned_donation_image_paths") {
+        return Promise.resolve({
+          data: ["donations/item-1.jpg"],
+          error: null,
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
+    });
     const deleteUserMock = jest.fn().mockResolvedValue({ error: null });
 
     const adminClient = {
@@ -79,6 +87,10 @@ describe("delete-user edge handler", () => {
               {
                 image_url:
                   "https://example.supabase.co/storage/v1/object/public/donation-images/donations/item-1.jpg",
+              },
+              {
+                image_url:
+                  "https://example.supabase.co/storage/v1/object/public/donation-images/donations/other-users-photo.jpg",
               },
             ],
             error: null,
@@ -104,6 +116,10 @@ describe("delete-user edge handler", () => {
     );
 
     expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("get_owned_donation_image_paths", {
+      p_user_id: "user-1",
+      p_paths: ["donations/item-1.jpg", "donations/other-users-photo.jpg"],
+    });
     expect(removeMock).toHaveBeenCalledWith(["donations/item-1.jpg"]);
     expect(rpcMock).toHaveBeenCalledWith("cleanup_user_account_data", {
       p_user_id: "user-1",
@@ -113,7 +129,15 @@ describe("delete-user edge handler", () => {
 
   it("prevents auth deletion if storage cleanup fails", async () => {
     const deleteUserMock = jest.fn();
-    const rpcMock = jest.fn();
+    const rpcMock = jest.fn().mockImplementation((fn: string) => {
+      if (fn === "get_owned_donation_image_paths") {
+        return Promise.resolve({
+          data: ["donations/item-2.jpg"],
+          error: null,
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
+    });
 
     const adminClient = {
       auth: {
@@ -153,7 +177,10 @@ describe("delete-user edge handler", () => {
     );
 
     expect(response.status).toBe(500);
-    expect(rpcMock).not.toHaveBeenCalled();
+    expect(rpcMock).not.toHaveBeenCalledWith(
+      "cleanup_user_account_data",
+      expect.anything(),
+    );
     expect(deleteUserMock).not.toHaveBeenCalled();
   });
 
