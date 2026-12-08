@@ -3,17 +3,20 @@ import { getDonations, getProfile } from '@/services/databaseService';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Dimensions, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Dimensions, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 // Carrega react-native-maps apenas se disponível
 let MapView: any = null;
 let Marker: any = null;
 try {
-  const Maps = require('react-native-maps');
-  MapView = Maps.default;
-  Marker = Maps.Marker;
-} catch (e) {
+  if (Platform.OS !== 'web') {
+    const dynamicRequire = (0, eval)('require');
+    const Maps = dynamicRequire('react-native-maps');
+    MapView = Maps.default;
+    Marker = Maps.Marker;
+  }
+} catch {
   // Módulo nativo não disponível
 }
 
@@ -119,10 +122,10 @@ export default function MapScreen() {
               longitudeDelta: 0.1,
             }}
           >
-            {filteredDonations.filter(d => d.latitude && d.longitude).map((d) => (
+            {filteredDonations.filter(d => d.public_latitude && d.public_longitude).map((d) => (
               <Marker
                 key={d.id}
-                coordinate={{ latitude: d.latitude, longitude: d.longitude }}
+                coordinate={{ latitude: d.public_latitude, longitude: d.public_longitude }}
                 onCalloutPress={() => router.push({ pathname: '/(tabs)/list', params: { category: d.category } })}
               >
                 <View style={[
@@ -165,6 +168,10 @@ export default function MapScreen() {
               <MaterialIcons name="settings" size={22} color="#fff" />
             </TouchableOpacity>
           )}
+
+          <TouchableOpacity style={styles.logoutBtn} onPress={() => router.push('/settings')}>
+            <MaterialIcons name="settings" size={20} color="#003366" />
+          </TouchableOpacity>
 
           <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
             <MaterialIcons name="logout" size={20} color="#003366" />

@@ -1,13 +1,19 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { Stack, useRouter, useSegments } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
-import 'react-native-reanimated';
+import {
+    DarkTheme,
+    DefaultTheme,
+    ThemeProvider,
+} from "@react-navigation/native";
+import { Stack, useRouter, useSegments } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import { useFonts } from "expo-font";
+import { MaterialIcons } from "@expo/vector-icons";
+import { StatusBar } from "expo-status-bar";
+import { useEffect, useState } from "react";
+import "react-native-reanimated";
 
-import { UpdateHandler } from '@/components/UpdateHandler';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import { AuthProvider, useAuth } from '@/hooks/useAuth';
+import { UpdateHandler } from "@/components/UpdateHandler";
+import { useColorScheme } from "@/hooks/use-color-scheme";
+import { AuthProvider, useAuth } from "@/hooks/useAuth";
 
 // Impede que a Splash Screen feche sozinha antes de estarmos prontos
 SplashScreen.preventAutoHideAsync().catch(() => {
@@ -15,8 +21,28 @@ SplashScreen.preventAutoHideAsync().catch(() => {
 });
 
 export const unstable_settings = {
-  anchor: '(tabs)',
+  anchor: "(tabs)",
 };
+
+export function getAuthRedirect(
+  loading: boolean,
+  hasUser: boolean,
+  firstSegment: string | undefined,
+  allowGuestTestAccess = false,
+): string | null {
+  if (loading) return null;
+
+  const publicRoutes = ["auth", "privacy", "delete-account", "legal", "help"];
+  const isPublicRoute = firstSegment
+    ? publicRoutes.includes(firstSegment)
+    : false;
+  const inAuthGroup = firstSegment === "auth";
+
+  if (!hasUser && !isPublicRoute && !allowGuestTestAccess) return "/auth/login";
+  if (hasUser && inAuthGroup) return "/(tabs)";
+
+  return null;
+}
 
 function RootLayoutNav() {
   const colorScheme = useColorScheme();
@@ -24,23 +50,24 @@ function RootLayoutNav() {
   const segments = useSegments();
   const router = useRouter();
   const [appIsReady, setAppIsReady] = useState(false);
+  const allowGuestTestAccess =
+    __DEV__ && process.env.EXPO_PUBLIC_ALLOW_GUEST_TEST_ACCESS === "true";
 
   useEffect(() => {
-    if (loading) return;
+    const redirectTo = getAuthRedirect(
+      loading,
+      Boolean(user),
+      segments[0],
+      allowGuestTestAccess,
+    );
 
-    const inAuthGroup = segments[0] === 'auth';
-
-    if (!user && !inAuthGroup) {
-      // Não autenticado → vai para login
-      router.replace('/auth/login');
-    } else if (user && inAuthGroup) {
-      // Já autenticado → vai para o app
-      router.replace('/(tabs)');
+    if (redirectTo) {
+      router.replace(redirectTo);
     }
 
     // Sinaliza que a lógica de auth terminou
-    setAppIsReady(true);
-  }, [user, loading, segments, router]);
+    setAppIsReady(!loading);
+  }, [user, loading, segments, router, allowGuestTestAccess]);
 
   useEffect(() => {
     if (appIsReady) {
@@ -52,7 +79,7 @@ function RootLayoutNav() {
   }, [appIsReady]);
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="auth/login" options={{ headerShown: false }} />
@@ -61,7 +88,14 @@ function RootLayoutNav() {
         <Stack.Screen name="donate/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="legal/terms" options={{ headerShown: false }} />
         <Stack.Screen name="legal/privacy" options={{ headerShown: false }} />
-        <Stack.Screen name="admin/warehouses" options={{ title: 'Galpões', headerShown: false }} />
+        <Stack.Screen name="privacy" options={{ headerShown: false }} />
+        <Stack.Screen name="delete-account" options={{ headerShown: false }} />
+        <Stack.Screen name="settings" options={{ headerShown: false }} />
+        <Stack.Screen name="help" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="admin/warehouses"
+          options={{ title: "Galpões", headerShown: false }}
+        />
       </Stack>
       <StatusBar style="auto" />
     </ThemeProvider>
@@ -69,6 +103,11 @@ function RootLayoutNav() {
 }
 
 export default function RootLayout() {
+  // Precarrega a fonte da familia de icones antes de exibir a UI web/PWA.
+  // Sem isso, o browser pode renderizar quadrados em lugar dos glifos.
+  const [iconsLoaded, iconsError] = useFonts(MaterialIcons.font);
+  if (!iconsLoaded && !iconsError) return null;
+
   return (
     <AuthProvider>
       <UpdateHandler />

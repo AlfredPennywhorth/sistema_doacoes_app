@@ -1,12 +1,15 @@
-import { createWarehouse, getWarehouses, updateWarehouse } from '@/services/databaseService';
+import { useAuth } from '@/hooks/useAuth';
+import { createWarehouse, getProfile, getWarehouses, updateWarehouse } from '@/services/databaseService';
+import { geocodePublicWarehouse, type WarehouseGeocodeCandidate } from '@/utils/warehouseGeocoding';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     FlatList,
+    Linking,
     Modal,
+    ScrollView,
     StyleSheet,
     Switch,
     Text,
@@ -18,6 +21,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function AdminWarehouses() {
     const router = useRouter();
+    const { user, loading: authLoading } = useAuth();
+    // Guarda de interface para administradores. Não substitui as políticas RLS no banco de dados.
+    const [checkingAdmin, setCheckingAdmin] = useState(true);
+    const [isAdmin, setIsAdmin] = useState(false);
+    const [verifiedUserId, setVerifiedUserId] = useState<string | null>(null);
+
     const [warehouses, setWarehouses] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [modalVisible, setModalVisible] = useState(false);
@@ -27,39 +36,163 @@ export default function AdminWarehouses() {
     const [name, setName] = useState('');
     const [address, setAddress] = useState('');
     const [submitting, setSubmitting] = useState(false);
+    const [geocoding, setGeocoding] = useState(false);
+    const [geocodeResults, setGeocodeResults] = useState<WarehouseGeocodeCandidate[]>([]);
+    const [confirmedLocation, setConfirmedLocation] = useState<WarehouseGeocodeCandidate | null>(null);
+    const [originalAddress, setOriginalAddress] = useState('');
+    const [originalHasLocation, setOriginalHasLocation] = useState(false);
+    const [formMessage, setFormMessage] = useState<string | null>(null);
+    const requestVersion = useRef(0);
+    const activeModalRef = useRef(false);
+    const currentAddressRef = useRef('');
 
-    useEffect(() => {
-        load();
-    }, []);
+    const invalidateGeocoding = () => {
+        requestVersion.current += 1;
+        setGeocodeResults([]);
+        setConfirmedLocation(null);
+        setGeocoding(false);
+    };
 
-    const load = async () => {
+    const closeEditor = () => {
+        activeModalRef.current = false;
+        invalidateGeocoding();
+        setFormMessage(null);
+        setModalVisible(false);
+    };
+
+    const openEditor = (newAddress: string) => {
+        invalidateGeocoding();
+        currentAddressRef.current = newAddress;
+        activeModalRef.current = true;
+        setFormMessage(null);
+        setModalVisible(true);
+    };
+
+    // Gate temporário: nenhuma coordenada escrita antes de backup recuperável.
+    // A flag só habilita o fluxo visual; políticas RLS devem autorizar a gravação.
+    const geocodingSaveEnabled = process.env.EXPO_PUBLIC_ENABLE_WAREHOUSE_GEOCODING_SAVE === 'true';
+
+    const load = useCallback(async () => {
         setLoading(true);
         const data = await getWarehouses(true); // Include inactive
         setWarehouses(data);
         setLoading(false);
-    };
+    }, []);
 
-    const handleSave = async () => {
-        if (!name.trim() || !address.trim()) {
-            Alert.alert('Erro', 'Preencha todos os campos.');
+    const userId = user?.id ?? null;
+    const isVerifiedAdmin = Boolean(userId && isAdmin && verifiedUserId === userId);
+
+    useEffect(() => {
+        let active = true;
+        if (authLoading) return;
+
+        if (!userId) {
+            setIsAdmin(false);
+            setVerifiedUserId(null);
+            setCheckingAdmin(false);
+            setLoading(false);
             return;
         }
 
+        const verifyAdmin = async () => {
+            setCheckingAdmin(true);
+            setIsAdmin(false);
+            setVerifiedUserId(null);
+            try {
+                const profile = await getProfile(userId);
+                if (!active) return;
+                const admin = Boolean(profile?.is_admin);
+                setIsAdmin(admin);
+                setVerifiedUserId(userId);
+                setCheckingAdmin(false);
+                if (admin) {
+                    await load();
+                } else {
+                    setLoading(false);
+                }
+            } catch {
+                if (!active) return;
+                setIsAdmin(false);
+                setVerifiedUserId(userId);
+                setCheckingAdmin(false);
+                setLoading(false);
+            }
+        };
+
+        verifyAdmin();
+        return () => {
+            active = false;
+        };
+    }, [authLoading, userId, load]);
+
+    const searchLocation = async () => {
+        if (!isVerifiedAdmin || geocoding || submitting || !activeModalRef.current) return;
+        const searchedAddress = currentAddressRef.current;
+        const version = ++requestVersion.current;
+        const stillCurrent = () =>
+            activeModalRef.current &&
+            requestVersion.current === version &&
+            currentAddressRef.current === searchedAddress;
+        setGeocoding(true);
+        setConfirmedLocation(null);
+        setGeocodeResults([]);
+        setFormMessage(null);
+        try {
+            const candidates = await geocodePublicWarehouse(searchedAddress);
+            if (!stillCurrent()) return;
+            setGeocodeResults(candidates);
+            if (!candidates.length) {
+                setFormMessage('Localização não encontrada. Confira o endereço e pesquise novamente.');
+            }
+        } catch (error) {
+            if (!stillCurrent()) return;
+            setFormMessage(error instanceof Error ? error.message : 'Não foi possível localizar o endereço.');
+        } finally {
+            if (stillCurrent()) setGeocoding(false);
+        }
+    };
+
+    const openLocationPreview = (candidate: WarehouseGeocodeCandidate) => {
+        // Link público para conferência visual. Não inclui endereço residencial.
+        const url = `https://www.openstreetmap.org/?mlat=${candidate.latitude}&mlon=${candidate.longitude}#map=17/${candidate.latitude}/${candidate.longitude}`;
+        Linking.openURL(url);
+    };
+
+    const handleSave = async () => {
+        if (!isVerifiedAdmin) return;
+
+        if (!name.trim() || !address.trim()) {
+            setFormMessage('Preencha o nome do local e o endereço completo.');
+            return;
+        }
+
+        if (confirmedLocation && !geocodingSaveEnabled) {
+            setFormMessage('Gravação de coordenadas bloqueada até a aprovação do backup completo do Supabase.');
+            return;
+        }
+        if (editId && address.trim() !== originalAddress.trim() && !confirmedLocation && originalHasLocation) {
+            setFormMessage('O endereço mudou. Pesquise e confirme a nova localização antes de salvar, para não manter coordenadas antigas.');
+            return;
+        }
+
+        const coordinates = confirmedLocation && geocodingSaveEnabled
+            ? { latitude: confirmedLocation.latitude, longitude: confirmedLocation.longitude }
+            : {};
         setSubmitting(true);
         let res;
         if (editId) {
-            res = await updateWarehouse(editId, { name, address });
+            res = await updateWarehouse(editId, { name, address, ...coordinates });
         } else {
-            res = await createWarehouse({ name, address, is_active: true });
+            res = await createWarehouse({ name, address, is_active: true, ...coordinates });
         }
         setSubmitting(false);
 
         if (res.success) {
-            setModalVisible(false);
+            closeEditor();
             resetForm();
             load();
         } else {
-            Alert.alert('Erro', 'Não foi possível salvar o galpão.');
+            setFormMessage('Não foi possível salvar o galpão. Confira os dados e tente novamente.');
         }
     };
 
@@ -67,12 +200,58 @@ export default function AdminWarehouses() {
         setEditId(null);
         setName('');
         setAddress('');
+        setOriginalAddress('');
+        setOriginalHasLocation(false);
+        invalidateGeocoding();
+        setFormMessage(null);
     };
 
     const handleToggleActive = async (item: any) => {
+        if (!isVerifiedAdmin) return;
         const res = await updateWarehouse(item.id, { is_active: !item.is_active });
         if (res.success) load();
     };
+
+    if (authLoading || checkingAdmin || (userId && verifiedUserId !== userId)) {
+        return (
+            <SafeAreaView style={styles.container}>
+                <View style={styles.guardContainer}>
+                    <ActivityIndicator size="large" color="#003366" />
+                    <Text style={styles.guardSubtitle}>Verificando permissões de administrador...</Text>
+                </View>
+            </SafeAreaView>
+        );
+    }
+
+    if (!user || !isVerifiedAdmin) {
+        return (
+            <SafeAreaView style={styles.container}>
+                <View style={styles.header}>
+                    <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+                        <MaterialIcons name="arrow-back" size={24} color="#003366" />
+                    </TouchableOpacity>
+                    <View>
+                        <Text style={styles.headerTitle}>Gestão de Galpões</Text>
+                        <Text style={styles.headerSub}>Área administrativa</Text>
+                    </View>
+                </View>
+                <View style={styles.guardContainer}>
+                    <MaterialIcons name="lock-outline" size={56} color="#94a3b8" />
+                    <Text style={styles.guardTitle}>Acesso restrito a administradores</Text>
+                    <Text style={styles.guardSubtitle}>
+                        Você não possui permissão para gerenciar galpões institucionais.
+                    </Text>
+                    <TouchableOpacity
+                        accessibilityRole="button"
+                        style={styles.guardBackBtn}
+                        onPress={() => router.back()}
+                    >
+                        <Text style={styles.guardBackBtnText}>Voltar</Text>
+                    </TouchableOpacity>
+                </View>
+            </SafeAreaView>
+        );
+    }
 
     const renderWarehouse = ({ item }: { item: any }) => (
         <View style={[styles.card, !item.is_active && styles.cardInactive]}>
@@ -92,7 +271,11 @@ export default function AdminWarehouses() {
                         setEditId(item.id);
                         setName(item.name);
                         setAddress(item.address);
-                        setModalVisible(true);
+                        setOriginalAddress(item.address || '');
+                        setOriginalHasLocation(
+                            Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude))
+                        );
+                        openEditor(item.address || '');
                     }}
                 >
                     <MaterialIcons name="edit" size={20} color="#64748b" />
@@ -131,9 +314,11 @@ export default function AdminWarehouses() {
 
             <TouchableOpacity
                 style={styles.fab}
+                accessibilityRole="button"
+                accessibilityLabel="Adicionar novo galpão"
                 onPress={() => {
                     resetForm();
-                    setModalVisible(true);
+                    openEditor('');
                 }}
             >
                 <MaterialIcons name="add" size={28} color="#fff" />
@@ -143,45 +328,111 @@ export default function AdminWarehouses() {
                 visible={modalVisible}
                 animationType="slide"
                 transparent={true}
-                onRequestClose={() => setModalVisible(false)}
+                onRequestClose={closeEditor}
             >
                 <View style={styles.modalOverlay}>
-                    <View style={styles.modalContent}>
-                        <Text style={styles.modalTitle}>{editId ? 'Editar Galpão' : 'Novo Galpão'}</Text>
+                    <ScrollView contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled">
+                        <View style={styles.modalContent}>
+                            <Text style={styles.modalTitle}>{editId ? 'Editar Galpão' : 'Novo Galpão'}</Text>
 
-                        <Text style={styles.label}>Nome do Local</Text>
-                        <TextInput
-                            style={styles.input}
-                            placeholder="Ex: Almoxarifado Central"
-                            value={name}
-                            onChangeText={setName}
-                        />
+                            <Text style={styles.label}>Nome do Local</Text>
+                            <TextInput
+                                style={styles.input}
+                                placeholder="Ex: Almoxarifado Central"
+                                value={name}
+                                onChangeText={setName}
+                            />
 
-                        <Text style={styles.label}>Endereço Completo</Text>
-                        <TextInput
-                            style={[styles.input, { height: 80 }]}
-                            placeholder="Rua, número, bairro..."
-                            multiline
-                            value={address}
-                            onChangeText={setAddress}
-                        />
+                            <Text style={styles.label}>Endereço Completo</Text>
+                            <TextInput
+                                style={[styles.input, { height: 80 }]}
+                                placeholder="Rua, número, bairro..."
+                                multiline
+                                value={address}
+                                onChangeText={(value) => {
+                                    currentAddressRef.current = value;
+                                    setAddress(value);
+                                    invalidateGeocoding();
+                                    setFormMessage(null);
+                                }}
+                            />
 
-                        <View style={styles.modalActions}>
                             <TouchableOpacity
-                                style={styles.cancelBtn}
-                                onPress={() => setModalVisible(false)}
+                                style={styles.geocodeButton}
+                                accessibilityRole="button"
+                                disabled={geocoding || address.trim().length < 10}
+                                onPress={searchLocation}
                             >
-                                <Text style={styles.cancelBtnText}>Cancelar</Text>
+                                {geocoding ? <ActivityIndicator color="#003366" /> :
+                                    <MaterialIcons name="place" size={20} color="#003366" />}
+                                <Text style={styles.geocodeButtonText}>
+                                    {geocoding ? 'Pesquisando posição...' : 'Buscar posição pelo endereço'}
+                                </Text>
                             </TouchableOpacity>
-                            <TouchableOpacity
-                                style={styles.saveBtn}
-                                onPress={handleSave}
-                                disabled={submitting}
-                            >
-                                {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveBtnText}>Salvar</Text>}
-                            </TouchableOpacity>
+                            <Text style={styles.geocodeHelp}>
+                                Sugestões do OpenStreetMap/Photon. Verifique o ponto antes de confirmar.
+                                Esta consulta é feita apenas quando você solicita.
+                            </Text>
+                            {formMessage && (
+                                <Text accessibilityRole="alert" style={styles.formMessage}>{formMessage}</Text>
+                            )}
+                            {geocodeResults.length > 0 && (
+                                <ScrollView style={styles.geocodeList} nestedScrollEnabled>
+                                    {geocodeResults.map((candidate, index) => (
+                                        <View key={`${candidate.latitude}-${candidate.longitude}-${index}`} style={styles.geocodeResult}>
+                                            <TouchableOpacity
+                                                accessibilityRole="button"
+                                                accessibilityLabel={`Selecionar localização ${candidate.label}`}
+                                                onPress={() => setConfirmedLocation(candidate)}
+                                                style={styles.geocodeChoice}
+                                            >
+                                                <MaterialIcons
+                                                    name={confirmedLocation === candidate ? 'radio-button-checked' : 'radio-button-unchecked'}
+                                                    size={20}
+                                                    color="#003366"
+                                                />
+                                                <Text style={styles.geocodeLabel}>{candidate.label}</Text>
+                                            </TouchableOpacity>
+                                            <TouchableOpacity
+                                                accessibilityRole="link"
+                                                accessibilityLabel="Conferir posição no OpenStreetMap"
+                                                onPress={() => openLocationPreview(candidate)}
+                                                style={styles.mapLink}
+                                            >
+                                                <MaterialIcons name="open-in-new" size={18} color="#003366" />
+                                            </TouchableOpacity>
+                                        </View>
+                                    ))}
+                                </ScrollView>
+                            )}
+                            {confirmedLocation && (
+                                <Text style={styles.locationConfirm}>
+                                    Posição selecionada: {confirmedLocation.latitude.toFixed(6)}, {confirmedLocation.longitude.toFixed(6)}
+                                </Text>
+                            )}
+                            {!geocodingSaveEnabled && (
+                                <Text style={styles.geocodeGate}>
+                                    Homologação: a gravação de coordenadas está bloqueada até a validação do backup do banco.
+                                </Text>
+                            )}
+
+                            <View style={styles.modalActions}>
+                                <TouchableOpacity
+                                    style={styles.cancelBtn}
+                                    onPress={closeEditor}
+                                >
+                                    <Text style={styles.cancelBtnText}>Cancelar</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={styles.saveBtn}
+                                    onPress={handleSave}
+                                    disabled={submitting}
+                                >
+                                    {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveBtnText}>Salvar</Text>}
+                                </TouchableOpacity>
+                            </View>
                         </View>
-                    </View>
+                    </ScrollView>
                 </View>
             </Modal>
         </SafeAreaView>
@@ -201,6 +452,24 @@ const styles = StyleSheet.create({
     backBtn: { marginRight: 16 },
     headerTitle: { fontSize: 20, fontWeight: 'bold', color: '#003366' },
     headerSub: { fontSize: 12, color: '#64748b' },
+
+    guardContainer: {
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 32,
+        gap: 12
+    },
+    guardTitle: { fontSize: 18, fontWeight: 'bold', color: '#0f172a', textAlign: 'center' },
+    guardSubtitle: { fontSize: 14, color: '#64748b', textAlign: 'center', maxWidth: 340 },
+    guardBackBtn: {
+        marginTop: 8,
+        paddingVertical: 12,
+        paddingHorizontal: 24,
+        backgroundColor: '#003366',
+        borderRadius: 12
+    },
+    guardBackBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
 
     list: { padding: 16 },
     card: {
@@ -232,7 +501,19 @@ const styles = StyleSheet.create({
     },
 
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 20 },
+    modalScroll: { flexGrow: 1, justifyContent: 'center', paddingVertical: 16 },
     modalContent: { backgroundColor: '#fff', borderRadius: 24, padding: 24 },
+    geocodeButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderColor: '#93c5fd', borderWidth: 1, borderRadius: 10, padding: 12, backgroundColor: '#eff6ff', marginTop: 12 },
+    geocodeButtonText: { color: '#003366', fontWeight: '700' },
+    geocodeHelp: { fontSize: 12, color: '#64748b', marginTop: 8 },
+    geocodeList: { maxHeight: 200, marginTop: 10 },
+    geocodeResult: { flexDirection: 'row', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 8, padding: 8, marginBottom: 6, alignItems: 'center' },
+    geocodeChoice: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+    geocodeLabel: { flex: 1, fontSize: 12, color: '#0f172a' },
+    mapLink: { padding: 10 },
+    locationConfirm: { fontSize: 12, color: '#065f46', marginTop: 8 },
+    geocodeGate: { fontSize: 12, color: '#92400e', marginTop: 8, marginBottom: 4 },
+    formMessage: { color: '#991b1b', backgroundColor: '#fef2f2', padding: 10, borderRadius: 8, marginTop: 10, fontSize: 13 },
     modalTitle: { fontSize: 20, fontWeight: 'bold', color: '#003366', marginBottom: 20 },
     label: { fontSize: 14, fontWeight: 'bold', color: '#64748b', marginBottom: 8 },
     input: { backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, marginBottom: 16, fontSize: 15 },

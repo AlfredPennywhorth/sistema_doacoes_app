@@ -1,46 +1,107 @@
 import { supabase } from '../config/supabase';
 
+// Campos liberados para consultas gerais: nunca selecionar '*' da tabela items.
+// GRANTs previstos em supabase/pending/20261105_secure_donations_draft.sql.
+const PUBLIC_ITEM_COLUMNS = [
+  'id', 'title', 'category', 'description', 'status', 'image_url',
+  'ttl_days', 'expires_at', 'user_id', 'requested_by', 'reserved_at',
+  'created_at', 'is_urgent', 'collected_at', 'warehouse_id',
+  'city', 'state', 'public_latitude', 'public_longitude', 'location_precision'
+].join(',');
+
+// Compatibilidade somente de LEITURA enquanto a migração de privacidade não
+// estiver instalada. Nunca consultar items.latitude/longitude/pickup_address/
+// pickup_instructions como fallback: esses campos podem identificar residências.
+// Remover depois de validada a migração pública + RPC de liberação expressa.
+const LEGACY_SAFE_ITEM_COLUMNS = [
+  'id', 'title', 'category', 'description', 'status', 'image_url',
+  'ttl_days', 'expires_at', 'user_id', 'requested_by', 'reserved_at',
+  'created_at', 'is_urgent', 'collected_at', 'warehouse_id'
+].join(',');
+
+const selectPublicItems = async (relations, configure) => {
+  const run = async (columns) => {
+    let query = supabase.from('items').select(`${columns}${relations}`);
+    return await configure(query);
+  };
+  const primary = await run(PUBLIC_ITEM_COLUMNS);
+  if (!primary.error) return primary;
+
+  // 42703: undefined_column no PostgreSQL, encontrado quando a API
+  // ainda não recebeu city/state/public_latitude/... . Nunca reduzir
+  // o SELECT em caso de erro de autorização, rede ou API genérico.
+  if (primary.error.code !== '42703') return primary;
+
+  console.warn('[items] Schema público ainda não migrado; consulta limitada a campos públicos legados.');
+  return await run(LEGACY_SAFE_ITEM_COLUMNS);
+};
+
+// Somente status de autorização, nunca retorna endereço ou telefone.
+export const getDonationPickupReleaseStatus = async (itemId) => {
+  const { data, error } = await supabase.rpc('get_donation_pickup_release_status', {
+    p_item_id: itemId
+  });
+  if (error) {
+    console.error('[getDonationPickupReleaseStatus] Falha:', error.code || 'unknown');
+    return false;
+  }
+  return Array.isArray(data) && data[0]?.address_released === true;
+};
+
+// A confirmação será validada pelo Supabase contra o doador e a reserva atual.
+export const confirmDonationPickupRelease = async (
+  itemId,
+  isThirdPartyAddress,
+  ownerPermissionConfirmed
+) => {
+  const { data, error } = await supabase.rpc('confirm_donation_pickup_release', {
+    p_item_id: itemId,
+    p_is_third_party_address: isThirdPartyAddress,
+    p_owner_permission_confirmed: ownerPermissionConfirmed
+  });
+  if (error || data !== true) {
+    return { success: false, message: 'Não foi possível autorizar a liberação do endereço.' };
+  }
+  return { success: true };
+};
+
+const getAuthorizedPickup = async (itemId) => {
+  const { data, error } = await supabase.rpc('get_donation_pickup', { p_item_id: itemId });
+  if (error) {
+    console.error('[getAuthorizedPickup] Falha ao consultar dados autorizados:', error.code || error.message);
+    return null;
+  }
+  return Array.isArray(data) ? (data[0] || null) : null;
+};
+
+
 // ─── Itens / Doações ────────────────────────────────────────────────────────
 
 export const getDonations = async (category = null, warehouseId = null, includeReserved = false) => {
-    let query = supabase
-        .from('items')
-        .select(`
-            *,
-            donor:profiles!user_id(name, phone),
-            warehouse:warehouses(name, address)
-        `);
-
-    if (includeReserved) {
-        query = query.in('status', ['available', 'reserved']);
-    } else {
-        query = query.eq('status', 'available');
+    const { data, error } = await selectPublicItems(
+      ',donor:profiles!user_id(name),warehouse:warehouses(name,address)',
+      (initialQuery) => {
+        let query = initialQuery;
+        query = includeReserved
+          ? query.in('status', ['available', 'reserved'])
+          : query.eq('status', 'available');
+        if (category && category !== 'TODOS') query = query.eq('category', category);
+        if (warehouseId) query = query.eq('warehouse_id', warehouseId);
+        return query.order('created_at', { ascending: false });
+      }
+    );
+    if (error) {
+        console.error('[getDonations] Falha ao consultar itens:', error.code || error.message);
+        throw new Error('DONATIONS_FETCH_FAILED');
     }
-
-    query = query.order('created_at', { ascending: false });
-
-    if (category && category !== 'TODOS') {
-        query = query.eq('category', category);
-    }
-
-    if (warehouseId) {
-        query = query.eq('warehouse_id', warehouseId);
-    }
-
-    const { data, error } = await query;
-    if (error) { console.error('Erro ao buscar doações', error); return []; }
-    return data;
+    return data || [];
 };
 
 export const getDonationById = async (id) => {
-    const { data, error } = await supabase
-        .from('items')
-        .select(`
-            *,
-            donor:profiles!user_id(name, phone),
-            warehouse:warehouses(name, address)
-        `)
-        .eq('id', id);
+    const { data, error } = await selectPublicItems(
+        ',donor:profiles!user_id(name),warehouse:warehouses(name,address)',
+        (query) => query.eq('id', id)
+    );
 
     if (error) {
         console.error('[getDonationById] Erro na query:', error);
@@ -48,52 +109,77 @@ export const getDonationById = async (id) => {
     }
 
     if (!data || data.length === 0) return null;
-    return data[0];
+
+    const item = data[0];
+    item.address_released = false;
+    // O servidor libera telefone e endereco somente para doador ou reservante.
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      item.address_released = await getDonationPickupReleaseStatus(item.id);
+      const pickup = await getAuthorizedPickup(item.id);
+      if (pickup) {
+        item.pickup_address = pickup.pickup_address;
+        item.pickup_instructions = pickup.pickup_instructions;
+        item.donor = { ...item.donor, phone: pickup.donor_phone };
+      }
+    }
+    return item;
 };
 
 export const createDonation = async (itemData) => {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return { error: 'Não autenticado' };
 
-    const { data, error } = await supabase
-        .from('items')
-        .insert([{
-            ...itemData,
-            user_id: user.id,
-            status: 'available'
-        }])
-        .select();
+    const { data, error } = await supabase.rpc('create_donation_with_pickup_details', {
+        p_title: itemData.title,
+        p_description: itemData.description,
+        p_category: itemData.category,
+        p_image_url: itemData.image_url,
+        p_warehouse_id: itemData.warehouse_id,
+        p_cep: itemData.cep,
+        p_street: itemData.street,
+        p_number: itemData.number,
+        p_complement: itemData.complement,
+        p_neighborhood: itemData.neighborhood,
+        p_city: itemData.city,
+        p_state: itemData.state,
+        p_reference_point: itemData.reference_point,
+        p_latitude: itemData.latitude,
+        p_longitude: itemData.longitude,
+        p_instructions: itemData.pickup_instructions,
+        p_ttl_days: itemData.ttl_days ?? 7,
+        p_is_urgent: Boolean(itemData.is_urgent),
+        p_request_id: itemData.request_id ?? null
+    });
 
-    if (error) { console.error('Erro ao criar doação', error); return { error: error.message }; }
-    return { success: true, data: data[0] };
+    if (error) { console.error('Erro ao criar doação via RPC', error); return { error: error.message }; }
+    
+    // Como a RPC retorna uuid, buscamos o item recém-criado
+    const { data: createdItem, error: fetchErr } = await supabase
+      .from('items')
+      .select(PUBLIC_ITEM_COLUMNS)
+      .eq('id', data)
+      .single();
+
+    if (fetchErr) {
+       console.error('Erro ao buscar doação criada', fetchErr); return { error: fetchErr.message }; 
+    }
+
+    return { success: true, data: createdItem };
 };
 
 export const confirmItemCollection = async (itemId) => {
-    const { data, error } = await supabase
-        .from('items')
-        .update({
-            status: 'donated',
-            collected_at: new Date().toISOString()
-        })
-        .eq('id', itemId)
-        .select();
-
-    if (error) {
-        console.error('[confirmItemCollection] Erro:', error);
-        return { success: false, message: error.message };
+    const { data, error } = await supabase.rpc('complete_donation', { p_item_id: itemId });
+    if (error || data !== true) {
+        return { success: false, message: error?.message || 'Apenas o doador pode confirmar a retirada de um item reservado.' };
     }
-    return { success: true, data: data[0] };
+    return { success: true };
 };
 
 export const deleteItem = async (itemId) => {
-    const { error } = await supabase
-        .from('items')
-        .delete()
-        .eq('id', itemId);
-
-    if (error) {
-        console.error('[deleteItem] Erro:', error);
-        return { success: false, message: error.message };
+    const { data, error } = await supabase.rpc('delete_donation', { p_item_id: itemId });
+    if (error || data !== true) {
+        return { success: false, message: error?.message || 'Voce nao pode excluir este item.' };
     }
     return { success: true };
 };
@@ -101,36 +187,38 @@ export const deleteItem = async (itemId) => {
 // ─── Minhas Reservas (Requerente) ──────────────────────────────────────────
 
 export const getMyReservations = async (userId) => {
-    const { data, error } = await supabase
-        .from('items')
-        .select(`
-            *,
-            donor:profiles!user_id(name, phone),
-            warehouse:warehouses(name, address)
-        `)
-        .eq('requested_by', userId)
-        .eq('status', 'reserved')
-        .order('reserved_at', { ascending: false });
+    const { data, error } = await selectPublicItems(
+        ',donor:profiles!user_id(name),warehouse:warehouses(name,address)',
+        (query) => query.eq('requested_by', userId)
+            .eq('status', 'reserved')
+            .order('reserved_at', { ascending: false })
+    );
 
     if (error) {
         console.error('[getMyReservations] Erro:', error);
         return [];
     }
-    return data;
+    // A RPC confere auth.uid() e reserva ativa antes de retornar dados privados.
+    return await Promise.all((data || []).map(async (item) => {
+        const pickup = await getAuthorizedPickup(item.id);
+        if (!pickup) return item;
+        return {
+          ...item,
+          pickup_address: pickup.pickup_address,
+          pickup_instructions: pickup.pickup_instructions,
+          donor: { ...item.donor, phone: pickup.donor_phone }
+        };
+    }));
 };
 
 // ─── Minhas Doações (Doador) ──────────────────────────────────────────────
 
 export const getMyDonations = async (userId) => {
-    const { data, error } = await supabase
-        .from('items')
-        .select(`
-            *,
-            requester:profiles!requested_by(name, phone),
-            warehouse:warehouses(name, address)
-        `)
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
+    const { data, error } = await selectPublicItems(
+        ',requester:profiles!requested_by(name),warehouse:warehouses(name,address)',
+        (query) => query.eq('user_id', userId)
+            .order('created_at', { ascending: false })
+    );
 
     if (error) {
         console.error('[getMyDonations] Erro:', error);
@@ -143,57 +231,24 @@ export const getMyDonations = async (userId) => {
 // ─── Reserva atômica / Liberação ──────────────────────────────────────────
 
 export const releaseItem = async (itemId, requestId = null) => {
-    // 1. Volta o item para disponível
-    const { error: itemErr } = await supabase
-        .from('items')
-        .update({
-            status: 'available',
-            requested_by: null,
-            reserved_at: null
-        })
-        .eq('id', itemId);
-
-    if (itemErr) return { success: false, message: itemErr.message };
-
-    // 2. Se houver um pedido associado, reabre o pedido
-    if (requestId) {
-        await supabase
-            .from('item_requests')
-            .update({ status: 'open' })
-            .eq('id', requestId);
+    const { data, error } = await supabase.rpc('release_donation', { p_item_id: itemId });
+    if (error || data !== true) {
+        return { success: false, message: error?.message || 'A reserva nao pode ser liberada por esta conta.' };
     }
-
+    if (requestId) {
+      const { error: requestError } = await supabase.from('item_requests')
+        .update({ status: 'open' }).eq('id', requestId);
+      if (requestError) console.error('[releaseItem] Nao foi possivel reabrir pedido:', requestError);
+    }
     return { success: true, message: 'Item liberado com sucesso.' };
 };
 
-export const requestItemWithLock = async (itemId, userId) => {
-    const { data: current, error: fetchErr } = await supabase
-        .from('items')
-        .select('id, status')
-        .eq('id', itemId)
-        .single();
-
-    if (fetchErr) return { success: false, message: 'Erro ao verificar o item.' };
-    if (!current || current.status !== 'available') {
-        return { success: false, message: 'Este item não está mais disponível.' };
+export const requestItemWithLock = async (itemId) => {
+    const { data, error } = await supabase.rpc('reserve_donation', { p_item_id: itemId });
+    if (error || data !== true) {
+        return { success: false, message: error?.message || 'O item nao esta disponivel para reserva.' };
     }
-
-    const { data, error } = await supabase
-        .from('items')
-        .update({
-            status: 'reserved',
-            requested_by: userId,
-            reserved_at: new Date().toISOString(),
-        })
-        .eq('id', itemId)
-        .eq('status', 'available')
-        .select();
-
-    if (error) return { success: false, message: `Erro ao reservar: ${error.message}` };
-    if (!data || data.length === 0) {
-        return { success: false, message: 'Item foi reservado por outra pessoa agora mesmo.' };
-    }
-    return { success: true, message: 'Item reservado com sucesso!', data: data[0] };
+    return { success: true, message: 'Item reservado com sucesso!' };
 };
 
 // ─── Item Requests (Pedidos) ────────────────────────────────────────────────
@@ -204,7 +259,7 @@ export const getItemRequests = async (category = 'TODOS') => {
             .from('item_requests')
             .select(`
                 *,
-                requester:profiles!user_id(name, phone)
+                requester:profiles!user_id(name)
             `)
             .eq('status', 'open')
             .order('created_at', { ascending: false });
@@ -273,9 +328,9 @@ export const deleteItemRequest = async (requestId) => {
 // ─── Galpões / Almoxarifados ────────────────────────────────────────────────
 
 export const getWarehouses = async (includeInactive = false) => {
-    let query = supabase
+        let query = supabase
         .from('warehouses')
-        .select('*');
+        .select('id, name, address, latitude, longitude, is_active, created_at');
 
     if (!includeInactive) {
         query = query.eq('is_active', true);
@@ -316,9 +371,9 @@ export const updateWarehouse = async (id, updates) => {
 // ─── Perfis e Admin ─────────────────────────────────────────────────────────
 
 export const getProfile = async (userId) => {
-    const { data, error } = await supabase
+        const { data, error } = await supabase
         .from('profiles')
-        .select('*')
+        .select('id, name, is_admin')
         .eq('id', userId)
         .single();
 
@@ -328,13 +383,18 @@ export const getProfile = async (userId) => {
 
 // ─── Dashboard Stats ─────────────────────────────────────────────────────
 
+/**
+ * @param {{ category?: string; month?: string } | null} [filters]
+ */
 export const getDashboardStats = async (filters = null) => {
     try {
         const { data, error } = await supabase
             .from('items')
-            .select('*');
+            .select('id, category, status, collected_at, created_at');
 
         if (error) throw error;
+
+        const monthNames = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
         let filteredData = data;
         if (filters) {
@@ -357,8 +417,6 @@ export const getDashboardStats = async (filters = null) => {
             allMonths: [],
             total: filteredData.length
         };
-
-        const monthNames = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
         // Coletar todos os meses possíveis do dataset original (sem filtros) para o seletor
         const monthsSet = new Set();
