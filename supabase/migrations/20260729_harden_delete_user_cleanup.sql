@@ -14,14 +14,16 @@ BEGIN
   -- Evita corrida entre chamadas concorrentes para o mesmo usuario.
   PERFORM pg_advisory_xact_lock(hashtext(p_user_id::text));
 
-  -- 1) Libera reservas feitas pelo usuario em itens de terceiros.
+  -- 1) Libera apenas reservas ativas feitas pelo usuario em itens de terceiros
+  -- (nao reabre doacoes ja concluidas como 'donated').
   UPDATE public.items
   SET
     status = 'available',
     requested_by = NULL,
     reserved_at = NULL
   WHERE requested_by = p_user_id
-    AND user_id <> p_user_id;
+    AND user_id <> p_user_id
+    AND status = 'reserved';
 
   -- 2) Remove pedidos criados pelo proprio usuario (nao depender de cascata).
   DELETE FROM public.item_requests
@@ -62,5 +64,27 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.cleanup_user_account_data(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.cleanup_user_account_data(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.cleanup_user_account_data(uuid) TO service_role;
+
+-- Retorna apenas os caminhos do bucket 'donation-images' efetivamente pertencentes ao usuario,
+-- impedindo que a Edge Function delete-user apague fotos de terceiros via service_role.
+CREATE OR REPLACE FUNCTION public.get_owned_donation_image_paths(
+  p_user_id uuid,
+  p_paths text[]
+)
+RETURNS text[]
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT COALESCE(array_agg(o.name), ARRAY[]::text[])
+  FROM storage.objects o
+  WHERE o.bucket_id = 'donation-images'
+    AND o.owner = p_user_id
+    AND o.name = ANY(COALESCE(p_paths, ARRAY[]::text[]));
+$$;
+
+REVOKE ALL ON FUNCTION public.get_owned_donation_image_paths(uuid, text[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_owned_donation_image_paths(uuid, text[]) TO service_role;

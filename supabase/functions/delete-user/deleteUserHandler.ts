@@ -169,24 +169,48 @@ export function buildDeleteUserHandler({
       );
 
       if (imagePaths.length > 0) {
-        const { data: removedData, error: storageError } =
-          await supabaseAdmin.storage
-            .from(DONATION_IMAGES_BUCKET)
-            .remove(imagePaths);
+        const { data: ownedPathsData, error: ownershipError } =
+          await supabaseAdmin.rpc("get_owned_donation_image_paths", {
+            p_user_id: userId,
+            p_paths: imagePaths,
+          });
 
-        if (storageError) {
-          logger.error(`[delete-user] Falha ao remover imagens de ${userId}.`);
+        if (ownershipError) {
+          logger.error(
+            `[delete-user] Falha ao verificar propriedade das imagens de ${userId}.`,
+          );
           return jsonResponse({ error: GENERIC_FAILURE_MESSAGE }, 500);
         }
 
-        const hasRemoveFailure = (removedData ?? []).some((entry) =>
-          Boolean(entry?.error),
-        );
-        if (hasRemoveFailure) {
-          logger.error(
-            `[delete-user] Remocao parcial de imagens detectada para ${userId}.`,
+        const ownedImagePaths = Array.isArray(ownedPathsData)
+          ? ownedPathsData.filter(
+              (path): path is string =>
+                typeof path === "string" && imagePaths.includes(path),
+            )
+          : [];
+
+        if (ownedImagePaths.length > 0) {
+          const { data: removedData, error: storageError } =
+            await supabaseAdmin.storage
+              .from(DONATION_IMAGES_BUCKET)
+              .remove(ownedImagePaths);
+
+          if (storageError) {
+            logger.error(
+              `[delete-user] Falha ao remover imagens de ${userId}.`,
+            );
+            return jsonResponse({ error: GENERIC_FAILURE_MESSAGE }, 500);
+          }
+
+          const hasRemoveFailure = (removedData ?? []).some((entry) =>
+            Boolean(entry?.error),
           );
-          return jsonResponse({ error: GENERIC_FAILURE_MESSAGE }, 500);
+          if (hasRemoveFailure) {
+            logger.error(
+              `[delete-user] Remocao parcial de imagens detectada para ${userId}.`,
+            );
+            return jsonResponse({ error: GENERIC_FAILURE_MESSAGE }, 500);
+          }
         }
       }
 

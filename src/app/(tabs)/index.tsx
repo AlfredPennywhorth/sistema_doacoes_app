@@ -6,13 +6,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Dimensions, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-// Carrega react-native-maps apenas se disponível
+// Carrega react-native-maps apenas se disponível (web usa index.web.tsx)
 let MapView: any = null;
 let Marker: any = null;
 try {
   if (Platform.OS !== 'web') {
-    const dynamicRequire = (0, eval)('require');
-    const Maps = dynamicRequire('react-native-maps');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Maps = require('react-native-maps');
     MapView = Maps.default;
     Marker = Maps.Marker;
   }
