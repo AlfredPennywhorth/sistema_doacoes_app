@@ -1,4 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import React from "react";
 import {
     Linking,
@@ -12,7 +13,16 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { showNotice } from "../utils/dialog";
 
 export default function DeleteAccountWebScreen() {
+  const router = useRouter();
   const supportEmail = process.env.EXPO_PUBLIC_SUPPORT_EMAIL;
+
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  };
 
   const handleEmailRequest = () => {
     if (!supportEmail) {
@@ -35,6 +45,18 @@ export default function DeleteAccountWebScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.centerBox}>
+        <View style={styles.header}>
+          <TouchableOpacity
+            onPress={handleBack}
+            style={styles.backBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Voltar"
+          >
+            <MaterialIcons name="arrow-back-ios" size={20} color="#003366" />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Exclusão de Conta</Text>
+          <View style={{ width: 40 }} />
+        </View>
         <ScrollView contentContainerStyle={styles.scroll}>
           <MaterialIcons
             name="delete-forever"
@@ -102,6 +124,29 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 10,
     elevation: 5,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#e2e8f0",
+    backgroundColor: "#fff",
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#f1f5f9",
+  },
+  headerTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: "#0f172a",
   },
   scroll: {
     padding: 32,

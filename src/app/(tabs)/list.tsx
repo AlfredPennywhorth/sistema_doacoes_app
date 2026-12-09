@@ -147,27 +147,36 @@ export default function ListScreen() {
                         refreshControl={
                             <RefreshControl refreshing={refreshing} onRefresh={load} />
                         }
-                        renderItem={({ item }) => (
+                        renderItem={({ item }) => {
+                            const isReserved = item.status === 'reserved';
+                            return (
                             <TouchableOpacity
-                                style={styles.card}
+                                style={[styles.card, isReserved ? styles.cardReserved : styles.cardAvailable]}
                                 onPress={() => router.push(`/donate/${item.id}`)}
                             >
                                 <View style={styles.cardHeader}>
                                     <View style={[styles.categoryBadge, { backgroundColor: '#003366' }]}>
                                         <Text style={styles.categoryText}>{item.category}</Text>
                                     </View>
-                                    {item.is_urgent && (
-                                        <View style={styles.urgentBadge}>
-                                            <MaterialIcons name="priority-high" size={12} color="#fff" />
-                                            <Text style={styles.urgentText}>URGENTE</Text>
-                                        </View>
-                                    )}
-                                    {item.status === 'reserved' && (
-                                        <View style={styles.reservedBadge}>
-                                            <MaterialIcons name="lock" size={12} color="#fff" />
-                                            <Text style={styles.reservedText}>RESERVADO</Text>
-                                        </View>
-                                    )}
+                                    <View style={styles.statusBadgesRow}>
+                                        {item.is_urgent && !isReserved && (
+                                            <View style={styles.urgentBadge}>
+                                                <MaterialIcons name="priority-high" size={12} color="#fff" />
+                                                <Text style={styles.urgentText}>URGENTE</Text>
+                                            </View>
+                                        )}
+                                        {isReserved ? (
+                                            <View style={styles.reservedBadge}>
+                                                <MaterialIcons name="lock" size={12} color="#fff" />
+                                                <Text style={styles.reservedText}>RESERVADO</Text>
+                                            </View>
+                                        ) : (
+                                            <View style={styles.availableBadge}>
+                                                <MaterialIcons name="check-circle" size={12} color="#fff" />
+                                                <Text style={styles.availableText}>DISPONÍVEL</Text>
+                                            </View>
+                                        )}
+                                    </View>
                                 </View>
                                 <Text style={styles.cardTitle}>{item.title}</Text>
                                 <Text style={styles.cardDesc} numberOfLines={2}>{item.description ?? 'Sem descrição'}</Text>
@@ -184,7 +193,8 @@ export default function ListScreen() {
                                     </View>
                                 </View>
                             </TouchableOpacity>
-                        )}
+                            );
+                        }}
                     />
                 )}
             </View>
@@ -255,13 +265,18 @@ const styles = StyleSheet.create({
     filterBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: '#e2e8f0', gap: 6, justifyContent: 'center' },
     filterText: { color: '#003366', fontWeight: 'bold', fontSize: 12, flexShrink: 1 },
     listContent: { padding: 16, paddingTop: 0 },
-    card: { backgroundColor: '#fff', borderRadius: 16, padding: 16, marginBottom: 16, elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 3 },
-    cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+    card: { backgroundColor: '#fff', borderRadius: 16, padding: 16, marginBottom: 16, borderLeftWidth: 5, elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 3 },
+    cardAvailable: { borderLeftColor: '#16a34a' },
+    cardReserved: { borderLeftColor: '#dc2626', backgroundColor: '#fef2f2' },
+    cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 },
+    statusBadgesRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     categoryBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
     categoryText: { color: '#fff', fontSize: 9, fontWeight: 'bold' },
-    urgentBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#dc2626', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, gap: 2 },
+    urgentBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#ea580c', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, gap: 2 },
     urgentText: { color: '#fff', fontSize: 9, fontWeight: 'bold' },
-    reservedBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#64748b', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, gap: 2 },
+    availableBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#16a34a', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, gap: 3 },
+    availableText: { color: '#fff', fontSize: 9, fontWeight: 'bold' },
+    reservedBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#dc2626', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, gap: 3 },
     reservedText: { color: '#fff', fontSize: 9, fontWeight: 'bold' },
     cardTitle: { fontSize: 17, fontWeight: 'bold', color: '#1e293b', marginBottom: 4 },
     cardDesc: { fontSize: 13, color: '#64748b', marginBottom: 12 },

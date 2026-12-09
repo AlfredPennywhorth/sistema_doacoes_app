@@ -148,8 +148,10 @@ export default function HelpScreen() {
             localização pública aproximada, nunca o endereço residencial exato.
           </Step>
           <Step number={2} title="Vitrine">
-            Consulte todos os itens disponíveis, filtre por categoria ou local e
-            toque em um item para ver os detalhes.
+            Consulte todos os itens, filtre por categoria ou local e toque em um
+            item para ver os detalhes. Itens marcados em verde (Disponível) estão
+            livres para reserva; itens marcados em vermelho (Reservado) já foram
+            reservados por outra pessoa.
           </Step>
           <Step number={3} title="Pedidos">
             Acompanhe itens reservados para você, suas próprias doações e pedidos
@@ -191,8 +193,10 @@ export default function HelpScreen() {
           title="Como reservar uma doação"
           summary="Escolha um item e combine a retirada"
         >
-          <Step number={1} title="Encontre o item">
-            Use o Mapa ou a Vitrine e abra os detalhes da doação.
+          <Step number={1} title="Encontre um item disponível">
+            Use o Mapa ou a Vitrine e procure itens sinalizados em verde
+            (Disponível). Itens em vermelho (Reservado) já estão comprometidos
+            com outro solicitante.
           </Step>
           <Step number={2} title="Reserve">
             Se o item estiver disponível, toque em Reservar Agora.

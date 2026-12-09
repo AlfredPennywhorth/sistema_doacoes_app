@@ -189,4 +189,137 @@ describe('AdminWarehouses — guarda de administrador e gate de geocodificacao',
       });
     });
   });
+
+  it('permite colar latitude e longitude manualmente do Google Maps ao salvar galpao', async () => {
+    delete process.env.EXPO_PUBLIC_ENABLE_WAREHOUSE_GEOCODING_SAVE;
+    (useAuth as jest.Mock).mockReturnValue({ user: { id: 'user-admin' }, loading: false });
+    (getProfile as jest.Mock).mockResolvedValue({ id: 'user-admin', is_admin: true });
+    (getWarehouses as jest.Mock).mockResolvedValue([]);
+    (createWarehouse as jest.Mock).mockResolvedValue({ success: true });
+
+    const { getByLabelText, getByPlaceholderText, getByText } = render(<AdminWarehouses />);
+
+    await waitFor(() => {
+      expect(getByLabelText('Adicionar novo galpão')).toBeTruthy();
+    });
+
+    fireEvent.press(getByLabelText('Adicionar novo galpão'));
+    fireEvent.changeText(getByPlaceholderText('Ex: Almoxarifado Central'), 'Galpão Mooca');
+    fireEvent.changeText(
+      getByPlaceholderText('Rua, número, bairro...'),
+      'Rua Rui Martins, 350, Alto da Mooca'
+    );
+    fireEvent.changeText(getByPlaceholderText('Ex: -23.5612'), '-23.5567, -46.5972');
+    fireEvent.press(getByText('Salvar'));
+
+    await waitFor(() => {
+      expect(createWarehouse).toHaveBeenCalledWith({
+        name: 'Galpão Mooca',
+        address: 'Rua Rui Martins, 350, Alto da Mooca',
+        is_active: true,
+        latitude: -23.5567,
+        longitude: -46.5972,
+      });
+    });
+  });
+
+  it('nao divide latitude com virgula decimal em par lat/lng', async () => {
+    delete process.env.EXPO_PUBLIC_ENABLE_WAREHOUSE_GEOCODING_SAVE;
+    (useAuth as jest.Mock).mockReturnValue({ user: { id: 'user-admin' }, loading: false });
+    (getProfile as jest.Mock).mockResolvedValue({ id: 'user-admin', is_admin: true });
+    (getWarehouses as jest.Mock).mockResolvedValue([]);
+    (createWarehouse as jest.Mock).mockResolvedValue({ success: true });
+
+    const { getByLabelText, getByPlaceholderText, getByText } = render(<AdminWarehouses />);
+
+    await waitFor(() => {
+      expect(getByLabelText('Adicionar novo galpão')).toBeTruthy();
+    });
+
+    fireEvent.press(getByLabelText('Adicionar novo galpão'));
+    fireEvent.changeText(getByPlaceholderText('Ex: Almoxarifado Central'), 'Galpão Sul');
+    fireEvent.changeText(getByPlaceholderText('Rua, número, bairro...'), 'Av. Sul, 100, Santo Amaro');
+    fireEvent.changeText(getByPlaceholderText('Ex: -23.5612'), '-23,5');
+    fireEvent.changeText(getByPlaceholderText('Ex: -46.5973'), '-46,7');
+    fireEvent.press(getByText('Salvar'));
+
+    await waitFor(() => {
+      expect(createWarehouse).toHaveBeenCalledWith({
+        name: 'Galpão Sul',
+        address: 'Av. Sul, 100, Santo Amaro',
+        is_active: true,
+        latitude: -23.5,
+        longitude: -46.7,
+      });
+    });
+  });
+
+  it('permite editar apenas o nome de galpao com coordenadas quando o bloqueio de coordenadas esta ativo', async () => {
+    process.env.EXPO_PUBLIC_ENABLE_WAREHOUSE_GEOCODING_SAVE = 'false';
+    (useAuth as jest.Mock).mockReturnValue({ user: { id: 'user-admin' }, loading: false });
+    (getProfile as jest.Mock).mockResolvedValue({ id: 'user-admin', is_admin: true });
+    (getWarehouses as jest.Mock).mockResolvedValue([
+      {
+        id: 'wh-1',
+        name: 'Galpão Antigo',
+        address: 'Rua Rui Martins, 350, Mooca',
+        latitude: -23.5567,
+        longitude: -46.5972,
+        is_active: true,
+      },
+    ]);
+    (updateWarehouse as jest.Mock).mockResolvedValue({ success: true });
+
+    const { getByLabelText, getByText, getByPlaceholderText } = render(<AdminWarehouses />);
+
+    await waitFor(() => {
+      expect(getByText('Galpão Antigo')).toBeTruthy();
+    });
+
+    fireEvent.press(getByLabelText('Editar Galpão Antigo'));
+
+    fireEvent.changeText(getByPlaceholderText('Ex: Almoxarifado Central'), 'Galpão Renomeado');
+    fireEvent.press(getByText('Salvar'));
+
+    await waitFor(() => {
+      expect(updateWarehouse).toHaveBeenCalledWith('wh-1', {
+        name: 'Galpão Renomeado',
+        address: 'Rua Rui Martins, 350, Mooca',
+      });
+    });
+  });
+
+  it('exige novas coordenadas ao alterar o endereco de galpao que ja possuia localizacao', async () => {
+    delete process.env.EXPO_PUBLIC_ENABLE_WAREHOUSE_GEOCODING_SAVE;
+    (useAuth as jest.Mock).mockReturnValue({ user: { id: 'user-admin' }, loading: false });
+    (getProfile as jest.Mock).mockResolvedValue({ id: 'user-admin', is_admin: true });
+    (getWarehouses as jest.Mock).mockResolvedValue([
+      {
+        id: 'wh-1',
+        name: 'Galpão Mooca',
+        address: 'Rua Rui Martins, 350, Mooca',
+        latitude: -23.5567,
+        longitude: -46.5972,
+        is_active: true,
+      },
+    ]);
+
+    const { getByLabelText, getByText, getByPlaceholderText } = render(<AdminWarehouses />);
+
+    await waitFor(() => {
+      expect(getByText('Galpão Mooca')).toBeTruthy();
+    });
+
+    fireEvent.press(getByLabelText('Editar Galpão Mooca'));
+
+    fireEvent.changeText(getByPlaceholderText('Rua, número, bairro...'), 'Rua Nova, 999, Tatuapé');
+    fireEvent.press(getByText('Salvar'));
+
+    await waitFor(() => {
+      expect(
+        getByText('O endereço mudou. Pesquise ou informe as novas coordenadas antes de salvar, para não manter coordenadas antigas.')
+      ).toBeTruthy();
+    });
+    expect(updateWarehouse).not.toHaveBeenCalled();
+  });
 });
