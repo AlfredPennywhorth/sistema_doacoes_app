@@ -17,9 +17,10 @@ serve(async (req) => {
 
   try {
     const body = await req.json();
-    const { address } = body;
+    const { address, query } = body;
+    const freeTextQuery = typeof query === 'string' ? query.trim() : '';
 
-    if (!address) {
+    if (!address && !freeTextQuery) {
       return new Response(
         JSON.stringify({ error: 'Address is required' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -27,13 +28,19 @@ serve(async (req) => {
     }
 
     // Build Nominatim query
-    // address expected format: { street, number, city, state, cep }
+    // Supports either free-text `query` (preserves full address/municipality)
+    // or structured `address` ({ street, number, city, state, cep }).
     const qParams = new URLSearchParams();
-    if (address.street) qParams.append('street', `${address.number ? address.number + ' ' : ''}${address.street}`);
-    if (address.city) qParams.append('city', address.city);
-    if (address.state) qParams.append('state', address.state);
-    if (address.cep) qParams.append('postalcode', address.cep);
-    qParams.append('country', 'Brazil');
+    if (freeTextQuery) {
+      qParams.append('q', freeTextQuery);
+      qParams.append('countrycodes', 'br');
+    } else {
+      if (address.street) qParams.append('street', `${address.number ? address.number + ' ' : ''}${address.street}`);
+      if (address.city) qParams.append('city', address.city);
+      if (address.state) qParams.append('state', address.state);
+      if (address.cep) qParams.append('postalcode', address.cep);
+      qParams.append('country', 'Brazil');
+    }
     qParams.append('format', 'json');
     qParams.append('limit', '1');
 

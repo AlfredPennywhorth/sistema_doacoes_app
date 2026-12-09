@@ -67,26 +67,21 @@ function isWithinSaoPauloBounds(latitude: number, longitude: number): boolean {
   );
 }
 
-function parseFreeTextWarehouseAddress(rawAddress: string) {
-  const parts = rawAddress.split(',').map((part) => part.trim()).filter(Boolean);
-  const street = parts[0] || rawAddress.trim();
-  const numberMatch = parts[1]?.match(/\d+/);
-  const number = numberMatch ? numberMatch[0] : '';
-  const cepMatch = rawAddress.match(/\b\d{5}-?\d{3}\b/);
-  return {
-    cep: cepMatch ? cepMatch[0] : '',
-    street,
-    number,
-    neighborhood: parts[2] || '',
-    city: 'São Paulo',
-    state: 'SP',
-  };
+export function buildWarehouseSearchQuery(rawAddress: string): string {
+  const trimmed = rawAddress.trim();
+  const hasBrazil = /\bbrasil\b|\bbrazil\b/i.test(trimmed);
+  const hasState = /(?:^|[,\-\s])(?:sp|s[aã]o\s+paulo)\s*$/i.test(trimmed);
+
+  if (hasBrazil) return trimmed;
+  if (hasState) return `${trimmed}, Brasil`;
+  return `${trimmed}, SP, Brasil`;
 }
 
 export async function geocodePublicWarehouse(address: string): Promise<WarehouseGeocodeCandidate[]> {
   if (address.trim().length < 10) throw new Error('Informe o endereço completo.');
+  const fullQuery = buildWarehouseSearchQuery(address);
   const url = new URL('https://photon.komoot.io/api/');
-  url.searchParams.set('q', address.trim() + ', São Paulo, Brasil');
+  url.searchParams.set('q', fullQuery);
   url.searchParams.set('limit', '5');
   url.searchParams.set('lang', 'pt');
   const controller = new AbortController();
@@ -109,10 +104,11 @@ export async function geocodePublicWarehouse(address: string): Promise<Warehouse
     clearTimeout(timeout);
   }
 
-  // Fallback via Edge Function (Nominatim) quando o Photon estiver lento ou indisponível.
+  // Fallback via Edge Function (Nominatim) preservando o endereço completo em texto livre
+  // (sem substituir ou descartar o município informado pelo administrador).
   try {
-    const { geocodeAddress } = await import('../services/api/geocodingApi');
-    const fallback = await geocodeAddress(parseFreeTextWarehouseAddress(address));
+    const { geocodeFreeTextAddress } = await import('../services/api/geocodingApi');
+    const fallback = await geocodeFreeTextAddress(fullQuery);
     if (fallback && isWithinSaoPauloBounds(fallback.latitude, fallback.longitude)) {
       return [
         {
