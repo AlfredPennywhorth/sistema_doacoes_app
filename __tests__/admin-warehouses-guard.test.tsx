@@ -189,4 +189,37 @@ describe('AdminWarehouses — guarda de administrador e gate de geocodificacao',
       });
     });
   });
+
+  it('permite colar latitude e longitude manualmente do Google Maps ao salvar galpao', async () => {
+    delete process.env.EXPO_PUBLIC_ENABLE_WAREHOUSE_GEOCODING_SAVE;
+    (useAuth as jest.Mock).mockReturnValue({ user: { id: 'user-admin' }, loading: false });
+    (getProfile as jest.Mock).mockResolvedValue({ id: 'user-admin', is_admin: true });
+    (getWarehouses as jest.Mock).mockResolvedValue([]);
+    (createWarehouse as jest.Mock).mockResolvedValue({ success: true });
+
+    const { getByLabelText, getByPlaceholderText, getByText } = render(<AdminWarehouses />);
+
+    await waitFor(() => {
+      expect(getByLabelText('Adicionar novo galpão')).toBeTruthy();
+    });
+
+    fireEvent.press(getByLabelText('Adicionar novo galpão'));
+    fireEvent.changeText(getByPlaceholderText('Ex: Almoxarifado Central'), 'Galpão Mooca');
+    fireEvent.changeText(
+      getByPlaceholderText('Rua, número, bairro...'),
+      'Rua Rui Martins, 350, Alto da Mooca'
+    );
+    fireEvent.changeText(getByPlaceholderText('Ex: -23.5612'), '-23.5567, -46.5972');
+    fireEvent.press(getByText('Salvar'));
+
+    await waitFor(() => {
+      expect(createWarehouse).toHaveBeenCalledWith({
+        name: 'Galpão Mooca',
+        address: 'Rua Rui Martins, 350, Alto da Mooca',
+        is_active: true,
+        latitude: -23.5567,
+        longitude: -46.5972,
+      });
+    });
+  });
 });

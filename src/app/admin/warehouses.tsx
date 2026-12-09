@@ -35,6 +35,8 @@ export default function AdminWarehouses() {
     const [editId, setEditId] = useState<string | null>(null);
     const [name, setName] = useState('');
     const [address, setAddress] = useState('');
+    const [latitudeInput, setLatitudeInput] = useState('');
+    const [longitudeInput, setLongitudeInput] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [geocoding, setGeocoding] = useState(false);
     const [geocodeResults, setGeocodeResults] = useState<WarehouseGeocodeCandidate[]>([]);
@@ -158,6 +160,42 @@ export default function AdminWarehouses() {
         Linking.openURL(url);
     };
 
+    const parseCoordinate = (raw: string): number | null => {
+        const normalized = raw.trim().replace(',', '.');
+        if (!normalized) return null;
+        const parsed = Number(normalized);
+        return Number.isFinite(parsed) ? parsed : null;
+    };
+
+    const handleLatitudeChange = (value: string) => {
+        setFormMessage(null);
+        setConfirmedLocation(null);
+        // Facilita colar "lat, lng" diretamente do Google Maps (ex.: "-23.5612, -46.5973")
+        const pairMatch = value.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+        if (pairMatch) {
+            setLatitudeInput(pairMatch[1]);
+            setLongitudeInput(pairMatch[2]);
+            return;
+        }
+        setLatitudeInput(value);
+    };
+
+    const handleLongitudeChange = (value: string) => {
+        setFormMessage(null);
+        setConfirmedLocation(null);
+        setLongitudeInput(value);
+    };
+
+    const parsedManualLat = parseCoordinate(latitudeInput);
+    const parsedManualLng = parseCoordinate(longitudeInput);
+    const hasValidManualCoords =
+        parsedManualLat !== null &&
+        parsedManualLng !== null &&
+        parsedManualLat >= -90 &&
+        parsedManualLat <= 90 &&
+        parsedManualLng >= -180 &&
+        parsedManualLng <= 180;
+
     const handleSave = async () => {
         if (!isVerifiedAdmin) return;
 
@@ -166,17 +204,41 @@ export default function AdminWarehouses() {
             return;
         }
 
-        if (confirmedLocation && !geocodingSaveEnabled) {
+        const hasLatText = latitudeInput.trim().length > 0;
+        const hasLngText = longitudeInput.trim().length > 0;
+
+        let resolvedCoordinates: { latitude: number; longitude: number } | null = null;
+        if (confirmedLocation) {
+            resolvedCoordinates = {
+                latitude: confirmedLocation.latitude,
+                longitude: confirmedLocation.longitude,
+            };
+        } else if (hasLatText || hasLngText) {
+            if (!hasLatText || !hasLngText) {
+                setFormMessage('Informe tanto a latitude quanto a longitude, ou deixe ambos em branco.');
+                return;
+            }
+            if (!hasValidManualCoords || parsedManualLat === null || parsedManualLng === null) {
+                setFormMessage('Coordenadas inválidas. Use formato decimal (ex.: -23.5612 e -46.5973).');
+                return;
+            }
+            resolvedCoordinates = {
+                latitude: parsedManualLat,
+                longitude: parsedManualLng,
+            };
+        }
+
+        if (resolvedCoordinates && !geocodingSaveEnabled) {
             setFormMessage('Gravação de coordenadas bloqueada até a aprovação do backup completo do Supabase.');
             return;
         }
-        if (editId && address.trim() !== originalAddress.trim() && !confirmedLocation && originalHasLocation) {
-            setFormMessage('O endereço mudou. Pesquise e confirme a nova localização antes de salvar, para não manter coordenadas antigas.');
+        if (editId && address.trim() !== originalAddress.trim() && !resolvedCoordinates && originalHasLocation) {
+            setFormMessage('O endereço mudou. Pesquise ou informe as novas coordenadas antes de salvar, para não manter coordenadas antigas.');
             return;
         }
 
-        const coordinates = confirmedLocation && geocodingSaveEnabled
-            ? { latitude: confirmedLocation.latitude, longitude: confirmedLocation.longitude }
+        const coordinates = resolvedCoordinates && geocodingSaveEnabled
+            ? resolvedCoordinates
             : {};
         setSubmitting(true);
         let res;
@@ -200,6 +262,8 @@ export default function AdminWarehouses() {
         setEditId(null);
         setName('');
         setAddress('');
+        setLatitudeInput('');
+        setLongitudeInput('');
         setOriginalAddress('');
         setOriginalHasLocation(false);
         invalidateGeocoding();
@@ -268,13 +332,20 @@ export default function AdminWarehouses() {
                 <TouchableOpacity
                     style={styles.editBtn}
                     onPress={() => {
+                        const hasCoords =
+                            item.latitude !== null &&
+                            item.latitude !== undefined &&
+                            item.longitude !== null &&
+                            item.longitude !== undefined &&
+                            Number.isFinite(Number(item.latitude)) &&
+                            Number.isFinite(Number(item.longitude));
                         setEditId(item.id);
                         setName(item.name);
                         setAddress(item.address);
+                        setLatitudeInput(hasCoords ? String(item.latitude) : '');
+                        setLongitudeInput(hasCoords ? String(item.longitude) : '');
                         setOriginalAddress(item.address || '');
-                        setOriginalHasLocation(
-                            Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude))
-                        );
+                        setOriginalHasLocation(hasCoords);
                         openEditor(item.address || '');
                     }}
                 >
@@ -383,7 +454,11 @@ export default function AdminWarehouses() {
                                             <TouchableOpacity
                                                 accessibilityRole="button"
                                                 accessibilityLabel={`Selecionar localização ${candidate.label}`}
-                                                onPress={() => setConfirmedLocation(candidate)}
+                                                onPress={() => {
+                                                    setConfirmedLocation(candidate);
+                                                    setLatitudeInput(candidate.latitude.toFixed(6));
+                                                    setLongitudeInput(candidate.longitude.toFixed(6));
+                                                }}
                                                 style={styles.geocodeChoice}
                                             >
                                                 <MaterialIcons
@@ -409,6 +484,49 @@ export default function AdminWarehouses() {
                                 <Text style={styles.locationConfirm}>
                                     Posição selecionada: {confirmedLocation.latitude.toFixed(6)}, {confirmedLocation.longitude.toFixed(6)}
                                 </Text>
+                            )}
+
+                            <Text style={[styles.label, { marginTop: 14 }]}>Coordenadas manuais (opcional)</Text>
+                            <Text style={styles.geocodeHelp}>
+                                Você pode digitar ou colar diretamente do Google Maps (ex.: -23.5612, -46.5973).
+                            </Text>
+                            <View style={styles.coordsRow}>
+                                <View style={{ flex: 1 }}>
+                                    <Text style={styles.coordFieldLabel}>Latitude</Text>
+                                    <TextInput
+                                        style={styles.input}
+                                        placeholder="Ex: -23.5612"
+                                        keyboardType="numbers-and-punctuation"
+                                        value={latitudeInput}
+                                        onChangeText={handleLatitudeChange}
+                                    />
+                                </View>
+                                <View style={{ flex: 1 }}>
+                                    <Text style={styles.coordFieldLabel}>Longitude</Text>
+                                    <TextInput
+                                        style={styles.input}
+                                        placeholder="Ex: -46.5973"
+                                        keyboardType="numbers-and-punctuation"
+                                        value={longitudeInput}
+                                        onChangeText={handleLongitudeChange}
+                                    />
+                                </View>
+                            </View>
+                            {hasValidManualCoords && parsedManualLat !== null && parsedManualLng !== null && (
+                                <TouchableOpacity
+                                    style={styles.previewCoordBtn}
+                                    accessibilityRole="link"
+                                    onPress={() =>
+                                        openLocationPreview({
+                                            label: name || address,
+                                            latitude: parsedManualLat,
+                                            longitude: parsedManualLng,
+                                        })
+                                    }
+                                >
+                                    <MaterialIcons name="open-in-new" size={16} color="#003366" />
+                                    <Text style={styles.previewCoordText}>Conferir ponto no OpenStreetMap</Text>
+                                </TouchableOpacity>
                             )}
                             {!geocodingSaveEnabled && (
                                 <Text style={styles.geocodeGate}>
@@ -512,6 +630,10 @@ const styles = StyleSheet.create({
     geocodeLabel: { flex: 1, fontSize: 12, color: '#0f172a' },
     mapLink: { padding: 10 },
     locationConfirm: { fontSize: 12, color: '#065f46', marginTop: 8 },
+    coordsRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
+    coordFieldLabel: { fontSize: 12, fontWeight: '600', color: '#475569', marginTop: 6, marginBottom: 4 },
+    previewCoordBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -6, marginBottom: 8, alignSelf: 'flex-start' },
+    previewCoordText: { color: '#003366', fontSize: 12, fontWeight: '700', textDecorationLine: 'underline' },
     geocodeGate: { fontSize: 12, color: '#92400e', marginTop: 8, marginBottom: 4 },
     formMessage: { color: '#991b1b', backgroundColor: '#fef2f2', padding: 10, borderRadius: 8, marginTop: 10, fontSize: 13 },
     modalTitle: { fontSize: 20, fontWeight: 'bold', color: '#003366', marginBottom: 20 },
