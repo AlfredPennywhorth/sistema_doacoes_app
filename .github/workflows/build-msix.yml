@@ -1,0 +1,36 @@
+name: Build MSIX (Microsoft Store)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versao do pacote MSIX (formato Major.Minor.Build.Revision)'
+        required: false
+        default: '1.0.1.0'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-msix:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and validate MSIX package
+        shell: powershell
+        env:
+          MSIX_VERSION: ${{ inputs.version }}
+        run: |
+          & .\scripts\build-msix.ps1 -Version $env:MSIX_VERSION -OutputDir msix-output
+
+      - name: Upload MSIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SistemaDeDoacoes-msix-${{ inputs.version }}
+          path: msix-output/*.msix
+          retention-days: 14
+          if-no-files-found: error
