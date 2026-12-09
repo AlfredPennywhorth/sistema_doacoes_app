@@ -1,11 +1,11 @@
 import { useAuth } from '@/hooks/useAuth';
 import { confirmDonationPickupRelease, confirmItemCollection, deleteItem, getDonationById, getProfile, releaseItem, requestItemWithLock } from '@/services/databaseService';
+import { confirmAction } from '@/utils/dialog';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     Image,
     Linking,
     ScrollView,
@@ -109,76 +109,64 @@ export default function DonationDetailScreen() {
     };
 
     const handleCancelReservation = async () => {
-        Alert.alert(
-            'Cancelar Reserva',
-            'Deseja realmente cancelar esta reserva? O item voltará a ficar disponível para todos.',
-            [
-                { text: 'Não', style: 'cancel' },
-                {
-                    text: 'Sim, Cancelar',
-                    style: 'destructive',
-                    onPress: async () => {
-                        setReserving(true);
-                        const result = await releaseItem(id);
-                        setReserving(false);
-                        if (result.success) {
-                            showFeedback('success', '✅ Reserva cancelada com sucesso.');
-                            loadItem();
-                        } else {
-                            showFeedback('error', 'Erro ao cancelar reserva.');
-                        }
-                    }
-                }
-            ]
-        );
+        const confirmed = await confirmAction({
+            title: 'Cancelar Reserva',
+            message: 'Deseja realmente cancelar esta reserva? O item voltará a ficar disponível para todos.',
+            cancelText: 'Não',
+            confirmText: 'Sim, Cancelar',
+            destructive: true,
+        });
+        if (!confirmed) return;
+
+        setReserving(true);
+        const result = await releaseItem(id);
+        setReserving(false);
+        if (result.success) {
+            showFeedback('success', 'Reserva cancelada com sucesso.');
+            loadItem();
+        } else {
+            showFeedback('error', result.message || 'Erro ao cancelar reserva.');
+        }
     };
 
     const handleConfirmCollection = async () => {
-        Alert.alert(
-            'Confirmar Retirada',
-            'O item foi retirado pelo recebedor? Isso irá marcar a doação como finalizada.',
-            [
-                { text: 'Não', style: 'cancel' },
-                {
-                    text: 'Sim, Retirado',
-                    onPress: async () => {
-                        setReserving(true);
-                        const result = await confirmItemCollection(id);
-                        setReserving(false);
-                        if (result.success) {
-                            showFeedback('success', '✅ Item marcado como retirado! Obrigado por doar.');
-                            loadItem();
-                        } else {
-                            showFeedback('error', 'Erro ao confirmar retirada.');
-                        }
-                    }
-                }
-            ]
-        );
+        const confirmed = await confirmAction({
+            title: 'Confirmar Retirada',
+            message: 'O item foi retirado pelo recebedor? Isso irá marcar a doação como finalizada.',
+            cancelText: 'Não',
+            confirmText: 'Sim, Retirado',
+        });
+        if (!confirmed) return;
+
+        setReserving(true);
+        const result = await confirmItemCollection(id);
+        setReserving(false);
+        if (result.success) {
+            showFeedback('success', 'Item marcado como retirado! Obrigado por doar.');
+            loadItem();
+        } else {
+            showFeedback('error', result.message || 'Erro ao confirmar retirada.');
+        }
     };
 
     const handleDeleteItem = async () => {
-        Alert.alert(
-            'Excluir Item',
-            'Deseja realmente apagar este item permanentemente? Esta ação não pode ser desfeita.',
-            [
-                { text: 'Cancelar', style: 'cancel' },
-                {
-                    text: 'Excluir',
-                    style: 'destructive',
-                    onPress: async () => {
-                        setReserving(true);
-                        const result = await deleteItem(id);
-                        setReserving(false);
-                        if (result.success) {
-                            router.replace('/(tabs)/list');
-                        } else {
-                            showFeedback('error', 'Erro ao excluir item.');
-                        }
-                    }
-                }
-            ]
-        );
+        const confirmed = await confirmAction({
+            title: 'Excluir Item',
+            message: 'Deseja realmente apagar este item permanentemente? Esta ação não pode ser desfeita.',
+            cancelText: 'Cancelar',
+            confirmText: 'Excluir',
+            destructive: true,
+        });
+        if (!confirmed) return;
+
+        setReserving(true);
+        const result = await deleteItem(id);
+        setReserving(false);
+        if (result.success) {
+            router.replace('/(tabs)/list');
+        } else {
+            showFeedback('error', result.message || 'Erro ao excluir item.');
+        }
     };
 
     if (loading) {
@@ -462,8 +450,11 @@ export default function DonationDetailScreen() {
                         {/* Botão de Cancelar para o Requerente */}
                         {isReservedByMe && (
                             <TouchableOpacity
-                                style={[styles.cancelReservationBtn, { marginTop: 16 }]}
+                                style={[styles.cancelReservationBtn, { marginTop: 16 }, reserving && { opacity: 0.6 }]}
                                 onPress={handleCancelReservation}
+                                disabled={reserving}
+                                accessibilityRole="button"
+                                accessibilityLabel="Desistir da Reserva"
                             >
                                 <MaterialIcons name="undo" size={20} color="#dc2626" />
                                 <Text style={styles.cancelReservationText}>Desistir da Reserva</Text>

@@ -1,11 +1,11 @@
 import { useAuth } from '@/hooks/useAuth';
 import { confirmItemCollection, createItemRequest, deleteItemRequest, getItemRequests, getMyDonations, getMyReservations, getProfile, releaseItem } from '@/services/databaseService';
+import { confirmAction, showNotice } from '@/utils/dialog';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     FlatList,
     KeyboardAvoidingView,
     Linking,
@@ -92,26 +92,28 @@ export default function RequestsScreen() {
         }
     };
 
-    const handleRelease = (item: any) => {
-        Alert.alert(
-            'Recusar Item',
-            'Tem certeza que deseja recusar este item? Ele voltará para a vitrine e ficará disponível para outras pessoas.',
-            [
-                { text: 'Não, manter', style: 'cancel' },
-                {
-                    text: 'Sim, recursar',
-                    style: 'destructive',
-                    onPress: async () => {
-                        const res = await releaseItem(item.id);
-                        if (res.success) load();
-                    }
-                }
-            ]
-        );
+    const handleRelease = async (item: any) => {
+        const confirmed = await confirmAction({
+            title: 'Recusar Item',
+            message: 'Tem certeza que deseja recusar este item? Ele voltará para a vitrine e ficará disponível para outras pessoas.',
+            cancelText: 'Não, manter',
+            confirmText: 'Sim, recusar',
+            destructive: true,
+        });
+        if (!confirmed) return;
+
+        const res = await releaseItem(item.id);
+        if (res.success) load();
+        else showNotice('Erro', res.message || 'Não foi possível liberar a reserva.');
     };
 
     const handleConfirmWhatsApp = (item: any) => {
         const phone = item.donor?.phone || '';
+        const digits = phone.replace(/\D/g, '');
+        if (!digits) {
+            showNotice('Contato indisponível', 'O telefone do doador ainda não foi liberado.');
+            return;
+        }
         const donorName = item.donor?.name ? `\n${item.donor.name}` : '';
         let message = `A paz de Deus,${donorName}\n\nReservei seu item "${item.title}" no app de doações e gostaria de agendar a retirada.\n`;
 
@@ -124,52 +126,50 @@ export default function RequestsScreen() {
 
         message += `\n\nSaudações`;
 
-        const url = `whatsapp://send?phone=55${phone.replace(/\D/g, '')}&text=${encodeURIComponent(message)}`;
+        const webUrl = `https://wa.me/55${digits}?text=${encodeURIComponent(message)}`;
+        if (Platform.OS === 'web') {
+            Linking.openURL(webUrl);
+            return;
+        }
+
+        const url = `whatsapp://send?phone=55${digits}&text=${encodeURIComponent(message)}`;
 
         Linking.canOpenURL(url).then(supported => {
             if (supported) {
                 Linking.openURL(url);
             } else {
-                Alert.alert('Erro', 'WhatsApp não instalado.');
+                Linking.openURL(webUrl);
             }
         });
     };
 
     const handleConfirmCollectionManual = async (itemId: string) => {
-        Alert.alert(
-            'Confirmar Retirada',
-            'O item foi retirado? Isso concluirá a doação.',
-            [
-                { text: 'Não', style: 'cancel' },
-                {
-                    text: 'Sim, Retirado',
-                    onPress: async () => {
-                        const result = await confirmItemCollection(itemId);
-                        if (result.success) load();
-                        else Alert.alert('Erro', 'Não foi possível confirmar a retirada.');
-                    }
-                }
-            ]
-        );
+        const confirmed = await confirmAction({
+            title: 'Confirmar Retirada',
+            message: 'O item foi retirado? Isso concluirá a doação.',
+            cancelText: 'Não',
+            confirmText: 'Sim, Retirado',
+        });
+        if (!confirmed) return;
+
+        const result = await confirmItemCollection(itemId);
+        if (result.success) load();
+        else showNotice('Erro', result.message || 'Não foi possível confirmar a retirada.');
     };
 
     const handleDeleteRequest = async (requestId: string) => {
-        Alert.alert(
-            'Excluir Pedido',
-            'Deseja realmente apagar este pedido? Esta ação não pode ser desfeita.',
-            [
-                { text: 'Cancelar', style: 'cancel' },
-                {
-                    text: 'Excluir',
-                    style: 'destructive',
-                    onPress: async () => {
-                        const result = await deleteItemRequest(requestId);
-                        if (result.success) load();
-                        else Alert.alert('Erro', 'Não foi possível excluir o pedido.');
-                    }
-                }
-            ]
-        );
+        const confirmed = await confirmAction({
+            title: 'Excluir Pedido',
+            message: 'Deseja realmente apagar este pedido? Esta ação não pode ser desfeita.',
+            cancelText: 'Cancelar',
+            confirmText: 'Excluir',
+            destructive: true,
+        });
+        if (!confirmed) return;
+
+        const result = await deleteItemRequest(requestId);
+        if (result.success) load();
+        else showNotice('Erro', 'Não foi possível excluir o pedido.');
     };
 
     const renderItem = ({ item }: { item: any }) => (
@@ -300,8 +300,28 @@ export default function RequestsScreen() {
     return (
         <SafeAreaView style={styles.container}>
             <View style={styles.header}>
-                <Text style={styles.headerTitle}>Pedidos</Text>
-                <Text style={styles.headerSub}>O que as pessoas estão precisando no momento</Text>
+                <View style={{ flex: 1 }}>
+                    <Text style={styles.headerTitle}>Pedidos</Text>
+                    <Text style={styles.headerSub}>O que as pessoas estão precisando no momento</Text>
+                </View>
+                <View style={styles.headerActions}>
+                    <TouchableOpacity
+                        style={styles.headerIconBtn}
+                        onPress={() => router.push('/help')}
+                        accessibilityRole="button"
+                        accessibilityLabel="Abrir Central de Ajuda"
+                    >
+                        <MaterialIcons name="help-outline" size={22} color="#003366" />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                        style={styles.headerIconBtn}
+                        onPress={() => router.push('/settings')}
+                        accessibilityRole="button"
+                        accessibilityLabel="Abrir Configurações, Privacidade e Conta"
+                    >
+                        <MaterialIcons name="settings" size={22} color="#003366" />
+                    </TouchableOpacity>
+                </View>
             </View>
 
             {loading && !refreshing ? (
@@ -414,7 +434,9 @@ export default function RequestsScreen() {
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: '#f8fafc' },
-    header: { padding: 20, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
+    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 20, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#f1f5f9', gap: 12 },
+    headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    headerIconBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' },
     headerTitle: { fontSize: 24, fontWeight: 'bold', color: '#003366' },
     headerSub: { fontSize: 13, color: '#64748b', marginTop: 4 },
 

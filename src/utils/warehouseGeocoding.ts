@@ -56,22 +56,81 @@ export function parseWarehouseGeocodeResults(payload: unknown): WarehouseGeocode
   return candidates;
 }
 
+function isWithinSaoPauloBounds(latitude: number, longitude: number): boolean {
+  return (
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    latitude >= -26 &&
+    latitude <= -19 &&
+    longitude >= -54 &&
+    longitude <= -44
+  );
+}
+
+export function buildWarehouseSearchQuery(rawAddress: string): string {
+  const trimmed = rawAddress.trim();
+  const hasBrazil = /\bbrasil\b|\bbrazil\b/i.test(trimmed);
+  const hasState = /(?:^|[,\-\s])(?:sp|s[aã]o\s+paulo)\s*$/i.test(trimmed);
+
+  if (hasBrazil) return trimmed;
+  if (hasState) return `${trimmed}, Brasil`;
+  return `${trimmed}, SP, Brasil`;
+}
+
 export async function geocodePublicWarehouse(address: string): Promise<WarehouseGeocodeCandidate[]> {
   if (address.trim().length < 10) throw new Error('Informe o endereço completo.');
+  const fullQuery = buildWarehouseSearchQuery(address);
   const url = new URL('https://photon.komoot.io/api/');
-  url.searchParams.set('q', address.trim() + ', São Paulo, Brasil');
+  url.searchParams.set('q', fullQuery);
   url.searchParams.set('limit', '5');
   url.searchParams.set('lang', 'pt');
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  let photonError: unknown = null;
   try {
     const response = await fetch(url.toString(), {
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     });
-    if (!response.ok) throw new Error('Serviço de localização indisponível. Tente novamente.');
-    return parseWarehouseGeocodeResults(await response.json());
+    if (response.ok) {
+      const results = parseWarehouseGeocodeResults(await response.json());
+      if (results.length > 0) return results;
+    } else {
+      photonError = new Error(`Photon HTTP ${response.status}`);
+    }
+  } catch (error) {
+    photonError = error;
   } finally {
     clearTimeout(timeout);
   }
+
+  // Fallback via Edge Function (Nominatim) preservando o endereço completo em texto livre
+  // (sem substituir ou descartar o município informado pelo administrador).
+  try {
+    const { geocodeFreeTextAddress } = await import('../services/api/geocodingApi');
+    const fallback = await geocodeFreeTextAddress(fullQuery);
+    if (fallback && isWithinSaoPauloBounds(fallback.latitude, fallback.longitude)) {
+      return [
+        {
+          label: fallback.displayName || address.trim(),
+          latitude: fallback.latitude,
+          longitude: fallback.longitude,
+        },
+      ];
+    }
+  } catch {
+    // Segue para tratamento amigável abaixo.
+  }
+
+  if (photonError) {
+    const isAbort =
+      (photonError instanceof Error && photonError.name === 'AbortError') ||
+      String(photonError).toLowerCase().includes('abort');
+    if (isAbort) {
+      throw new Error('Tempo limite esgotado ao consultar o serviço de localização. Tente novamente.');
+    }
+    throw new Error('Serviço de localização indisponível no momento. Tente novamente em instantes.');
+  }
+
+  return [];
 }

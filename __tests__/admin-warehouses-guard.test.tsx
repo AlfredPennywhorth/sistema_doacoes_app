@@ -146,4 +146,47 @@ describe('AdminWarehouses — guarda de administrador e gate de geocodificacao',
     expect(payload).not.toHaveProperty('latitude');
     expect(payload).not.toHaveProperty('longitude');
   });
+
+  it('salva coordenadas quando o bloqueio de homologacao nao esta ativo (padrao producao)', async () => {
+    delete process.env.EXPO_PUBLIC_ENABLE_WAREHOUSE_GEOCODING_SAVE;
+    (useAuth as jest.Mock).mockReturnValue({ user: { id: 'user-admin' }, loading: false });
+    (getProfile as jest.Mock).mockResolvedValue({ id: 'user-admin', is_admin: true });
+    (getWarehouses as jest.Mock).mockResolvedValue([]);
+    (createWarehouse as jest.Mock).mockResolvedValue({ success: true });
+    (geocodePublicWarehouse as jest.Mock).mockResolvedValue([
+      { label: 'Rua Rui Martins, 350 — São Paulo', latitude: -23.5567, longitude: -46.5972 },
+    ]);
+
+    const { getByLabelText, getByPlaceholderText, getByText } = render(<AdminWarehouses />);
+
+    await waitFor(() => {
+      expect(getByLabelText('Adicionar novo galpão')).toBeTruthy();
+    });
+
+    fireEvent.press(getByLabelText('Adicionar novo galpão'));
+    fireEvent.changeText(getByPlaceholderText('Ex: Almoxarifado Central'), 'Galpão Mooca');
+    fireEvent.changeText(
+      getByPlaceholderText('Rua, número, bairro...'),
+      'Rua Rui Martins, 350, Alto da Mooca'
+    );
+
+    fireEvent.press(getByText('Buscar posição pelo endereço'));
+
+    await waitFor(() => {
+      expect(getByText('Rua Rui Martins, 350 — São Paulo')).toBeTruthy();
+    });
+
+    fireEvent.press(getByLabelText('Selecionar localização Rua Rui Martins, 350 — São Paulo'));
+    fireEvent.press(getByText('Salvar'));
+
+    await waitFor(() => {
+      expect(createWarehouse).toHaveBeenCalledWith({
+        name: 'Galpão Mooca',
+        address: 'Rua Rui Martins, 350, Alto da Mooca',
+        is_active: true,
+        latitude: -23.5567,
+        longitude: -46.5972,
+      });
+    });
+  });
 });

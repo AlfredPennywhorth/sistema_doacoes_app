@@ -50,3 +50,36 @@ export async function geocodeAddress(
     return null;
   }
 }
+
+/**
+ * Invokes the Supabase Edge Function with a free-text query string,
+ * preserving the full address (including municipality and neighborhood).
+ */
+export async function geocodeFreeTextAddress(
+  query: string
+): Promise<GeocodingResult | null> {
+  const trimmed = query.trim();
+  if (trimmed.length < 5) {
+    return null;
+  }
+
+  try {
+    const { data, error } = await supabase.functions.invoke('geocode-address', {
+      body: { query: trimmed },
+    });
+
+    if (error) {
+      console.error('[geocodeFreeTextAddress] Edge Function error:', error.message);
+      return null;
+    }
+
+    if (data && data.latitude && data.longitude) {
+      return data as GeocodingResult;
+    }
+
+    return null;
+  } catch (err) {
+    console.error('[geocodeFreeTextAddress] Fetch error:', err);
+    return null;
+  }
+}

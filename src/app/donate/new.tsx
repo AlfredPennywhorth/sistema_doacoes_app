@@ -7,6 +7,7 @@ import {
     getItemRequests,
     getWarehouses,
 } from "@/services/databaseService";
+import { showNotice } from "@/utils/dialog";
 import { MaterialIcons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
@@ -103,7 +104,7 @@ export default function NewDonationScreen() {
   const pickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert(
+      showNotice(
         "Permissão necessária",
         "Permita o acesso à galeria de fotos.",
       );
@@ -123,7 +124,7 @@ export default function NewDonationScreen() {
   const takePhoto = async () => {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert("Permissão necessária", "Permita o acesso à câmera.");
+      showNotice("Permissão necessária", "Permita o acesso à câmera.");
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
@@ -137,6 +138,10 @@ export default function NewDonationScreen() {
   };
 
   const openPhotoOptions = () => {
+    if (Platform.OS === "web") {
+      pickImage();
+      return;
+    }
     Alert.alert("Adicionar Foto", "", [
       { text: "Câmera", onPress: takePhoto },
       { text: "Galeria", onPress: pickImage },
@@ -183,7 +188,7 @@ export default function NewDonationScreen() {
 
   const handlePublish = async () => {
     if (!title || !category) {
-      Alert.alert("Atenção", "Preencha o título e a categoria.");
+      showNotice("Atenção", "Preencha o título e a categoria.");
       return;
     }
     if (!user) return;
@@ -210,15 +215,15 @@ export default function NewDonationScreen() {
     setLoading(false);
     if (result.success) {
       // A RPC reserva a doacao e atende o pedido na mesma transacao.
-      Alert.alert(
+      showNotice(
         "Parabéns",
         selectedRequest
           ? `Item reservado para ${selectedRequest.requester?.name}. O interessado avaliará a distância e entrará em contato.`
           : "Sua doação foi publicada com sucesso!",
-        [{ text: "OK", onPress: () => router.replace("/(tabs)/list") }],
+        () => router.replace("/(tabs)/list"),
       );
     } else {
-      Alert.alert("Erro", result.error ?? "Não foi possível publicar.");
+      showNotice("Erro", result.error ?? "Não foi possível publicar.");
     }
   };
 
@@ -551,13 +556,13 @@ export default function NewDonationScreen() {
                               longitude: coords.longitude,
                             });
                           else
-                            Alert.alert(
+                            showNotice(
                               "Ops",
                               "Não foi possível encontrar as coordenadas para este endereço.",
                             );
                           setLocationLoading(false);
                         } else {
-                          Alert.alert(
+                          showNotice(
                             "Preencha o endereço",
                             "Preencha rua, cidade e UF antes de buscar no mapa.",
                           );
