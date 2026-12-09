@@ -1,10 +1,11 @@
 import { useAuth } from '@/hooks/useAuth';
+import { confirmAction } from '@/utils/dialog';
 import { getPublicMapCoordinates, groupDonationsByPublicLocation } from '@/utils/publicMapCoordinates';
 import { getDonations, getProfile, getWarehouses } from '@/services/databaseService';
 import { MaterialIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 declare global {
@@ -166,9 +167,11 @@ export default function MapScreenWeb() {
     }
   }, [user]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  useFocusEffect(
+    React.useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
 
   const filteredDonations = useMemo(() => {
     if (!search.trim()) return donations;
@@ -345,11 +348,18 @@ export default function MapScreenWeb() {
     }
   }, [locationGroups, mapReady, router]);
 
-  const handleLogout = () => {
-    Alert.alert('Sair', 'Deseja encerrar sua sessão?', [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Sair', style: 'destructive', onPress: () => signOut() },
-    ]);
+  const handleLogout = async () => {
+    const confirmed = await confirmAction({
+      title: 'Sair',
+      message: 'Deseja encerrar sua sessão?',
+      cancelText: 'Cancelar',
+      confirmText: 'Sair',
+      destructive: true,
+    });
+    if (!confirmed) return;
+
+    await signOut();
+    router.replace('/auth/login');
   };
 
   return (
@@ -368,14 +378,37 @@ export default function MapScreenWeb() {
           />
         </View>
         {isAdmin && (
-          <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/admin/warehouses')}>
-            <MaterialIcons name="settings" size={20} color="#003366" />
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={() => router.push('/admin/warehouses')}
+            accessibilityRole="button"
+            accessibilityLabel="Gestão de Galpões"
+          >
+            <MaterialIcons name="warehouse" size={20} color="#003366" />
           </TouchableOpacity>
         )}
-        <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/settings')}>
-          <MaterialIcons name="tune" size={20} color="#003366" />
+        <TouchableOpacity
+          style={styles.iconBtn}
+          onPress={() => router.push('/help')}
+          accessibilityRole="button"
+          accessibilityLabel="Central de Ajuda"
+        >
+          <MaterialIcons name="help-outline" size={20} color="#003366" />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.iconBtn} onPress={handleLogout}>
+        <TouchableOpacity
+          style={styles.iconBtn}
+          onPress={() => router.push('/settings')}
+          accessibilityRole="button"
+          accessibilityLabel="Configurações, Privacidade e Conta"
+        >
+          <MaterialIcons name="settings" size={20} color="#003366" />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.iconBtn}
+          onPress={handleLogout}
+          accessibilityRole="button"
+          accessibilityLabel="Sair da conta"
+        >
           <MaterialIcons name="logout" size={20} color="#003366" />
         </TouchableOpacity>
       </View>
@@ -470,6 +503,19 @@ export default function MapScreenWeb() {
             </TouchableOpacity>
           ))
         )}
+        <View style={styles.legalFooter}>
+          <TouchableOpacity onPress={() => router.push('/help')} accessibilityRole="link">
+            <Text style={styles.legalLink}>Ajuda</Text>
+          </TouchableOpacity>
+          <Text style={styles.legalDot}>•</Text>
+          <TouchableOpacity onPress={() => router.push('/privacy')} accessibilityRole="link">
+            <Text style={styles.legalLink}>Privacidade</Text>
+          </TouchableOpacity>
+          <Text style={styles.legalDot}>•</Text>
+          <TouchableOpacity onPress={() => router.push('/delete-account')} accessibilityRole="link">
+            <Text style={styles.legalLink}>Excluir conta</Text>
+          </TouchableOpacity>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -570,4 +616,17 @@ const styles = StyleSheet.create({
   },
   title: { color: '#0f172a', fontWeight: '700' },
   meta: { color: '#64748b', marginTop: 2, fontSize: 12 },
+  legalFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 16,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+  },
+  legalLink: { color: '#003366', fontSize: 12, fontWeight: '600' },
+  legalDot: { color: '#94a3b8', fontSize: 12 },
 });

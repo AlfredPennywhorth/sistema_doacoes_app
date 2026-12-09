@@ -1,7 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
 import {
-    Alert,
     Linking,
     ScrollView,
     StyleSheet,
@@ -10,13 +9,14 @@ import {
     View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { showNotice } from "../utils/dialog";
 
 export default function DeleteAccountWebScreen() {
   const supportEmail = process.env.EXPO_PUBLIC_SUPPORT_EMAIL;
 
   const handleEmailRequest = () => {
     if (!supportEmail) {
-      Alert.alert(
+      showNotice(
         "Contato indisponível",
         "O e-mail oficial de suporte ainda não foi configurado neste ambiente.",
       );

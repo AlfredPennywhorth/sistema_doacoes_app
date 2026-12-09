@@ -134,6 +134,20 @@ export default function LoginScreen() {
                         </TouchableOpacity>
                     </View>
 
+                    <View style={styles.legalLinksRow}>
+                        <TouchableOpacity onPress={() => router.push('/help')} accessibilityRole="link">
+                            <Text style={styles.legalLinkText}>Ajuda</Text>
+                        </TouchableOpacity>
+                        <Text style={styles.legalSeparator}>•</Text>
+                        <TouchableOpacity onPress={() => router.push('/privacy')} accessibilityRole="link">
+                            <Text style={styles.legalLinkText}>Política de Privacidade</Text>
+                        </TouchableOpacity>
+                        <Text style={styles.legalSeparator}>•</Text>
+                        <TouchableOpacity onPress={() => router.push('/delete-account')} accessibilityRole="link">
+                            <Text style={styles.legalLinkText}>Excluir conta</Text>
+                        </TouchableOpacity>
+                    </View>
+
                 </ScrollView>
             </KeyboardAvoidingView>
         </SafeAreaView>
@@ -325,8 +339,27 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
         marginTop: 'auto',
-        paddingBottom: 40,
+        paddingBottom: 16,
         paddingTop: 24,
+    },
+    legalLinksRow: {
+        flexDirection: 'row',
+        justifyContent: 'center',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+        paddingHorizontal: 24,
+        paddingBottom: 32,
+    },
+    legalLinkText: {
+        color: '#475569',
+        fontSize: 13,
+        fontWeight: '600',
+        textDecorationLine: 'underline',
+    },
+    legalSeparator: {
+        color: '#94a3b8',
+        fontSize: 13,
     },
     footerText: {
         color: '#475569',

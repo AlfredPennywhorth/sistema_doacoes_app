@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, TextInput, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../hooks/useAuth';
 import { supabase } from '../config/supabase';
+import { confirmAction, showNotice } from '../utils/dialog';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -13,9 +14,23 @@ export default function SettingsScreen() {
   const [confirmText, setConfirmText] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
+  const handleLogout = async () => {
+    const confirmed = await confirmAction({
+      title: 'Sair',
+      message: 'Deseja encerrar sua sessão?',
+      cancelText: 'Cancelar',
+      confirmText: 'Sair',
+      destructive: true,
+    });
+    if (!confirmed) return;
+
+    await signOut();
+    router.replace('/auth/login');
+  };
+
   const handleDeleteAccount = async () => {
     if (confirmText !== 'EXCLUIR') {
-      Alert.alert('Erro', 'Digite EXCLUIR para confirmar.');
+      showNotice('Erro', 'Digite EXCLUIR para confirmar.');
       return;
     }
 
@@ -25,12 +40,12 @@ export default function SettingsScreen() {
 
       if (error) throw error;
       
-      Alert.alert('Conta excluída', 'Sua conta e dados pessoais foram apagados com sucesso.', [
-        { text: 'OK', onPress: () => signOut() }
-      ]);
+      showNotice('Conta excluída', 'Sua conta e dados pessoais foram apagados com sucesso.', () => {
+        signOut();
+      });
     } catch (err: any) {
       console.error(err);
-      Alert.alert('Erro', 'Não foi possível excluir a conta. Tente novamente mais tarde.');
+      showNotice('Erro', 'Não foi possível excluir a conta. Tente novamente mais tarde.');
     } finally {
       setIsDeleting(false);
     }
@@ -46,14 +61,14 @@ export default function SettingsScreen() {
         <View style={{ width: 40 }} />
       </View>
 
-      <View style={styles.content}>
+      <ScrollView contentContainerStyle={styles.content}>
         <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/help')}>
           <MaterialIcons name="help-outline" size={24} color="#003366" />
-          <Text style={styles.menuText}>Como usar o aplicativo</Text>
+          <Text style={styles.menuText}>Central de Ajuda</Text>
           <MaterialIcons name="chevron-right" size={24} color="#cbd5e1" />
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/legal/privacy')}>
+        <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/privacy')}>
           <MaterialIcons name="privacy-tip" size={24} color="#64748b" />
           <Text style={styles.menuText}>Política de Privacidade</Text>
           <MaterialIcons name="chevron-right" size={24} color="#cbd5e1" />
@@ -62,6 +77,18 @@ export default function SettingsScreen() {
         <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/legal/terms')}>
           <MaterialIcons name="description" size={24} color="#64748b" />
           <Text style={styles.menuText}>Termos de Uso</Text>
+          <MaterialIcons name="chevron-right" size={24} color="#cbd5e1" />
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/delete-account')}>
+          <MaterialIcons name="info-outline" size={24} color="#64748b" />
+          <Text style={styles.menuText}>Informações sobre Exclusão de Conta</Text>
+          <MaterialIcons name="chevron-right" size={24} color="#cbd5e1" />
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.menuItem} onPress={handleLogout}>
+          <MaterialIcons name="logout" size={24} color="#003366" />
+          <Text style={styles.menuText}>Sair da Conta</Text>
           <MaterialIcons name="chevron-right" size={24} color="#cbd5e1" />
         </TouchableOpacity>
 
@@ -101,7 +128,7 @@ export default function SettingsScreen() {
             </TouchableOpacity>
           </View>
         )}
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }

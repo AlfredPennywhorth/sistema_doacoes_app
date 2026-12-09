@@ -51,7 +51,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     const signOut = async () => {
-        await supabase.auth.signOut();
+        try {
+            await supabase.auth.signOut();
+        } catch (error) {
+            console.error('[useAuth] Erro ao encerrar sessão:', error);
+        } finally {
+            setSession(null);
+            setUser(null);
+        }
     };
 
     return (

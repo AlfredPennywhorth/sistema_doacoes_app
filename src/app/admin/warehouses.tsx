@@ -68,9 +68,9 @@ export default function AdminWarehouses() {
         setModalVisible(true);
     };
 
-    // Gate temporário: nenhuma coordenada escrita antes de backup recuperável.
-    // A flag só habilita o fluxo visual; políticas RLS devem autorizar a gravação.
-    const geocodingSaveEnabled = process.env.EXPO_PUBLIC_ENABLE_WAREHOUSE_GEOCODING_SAVE === 'true';
+    // Gravação de coordenadas liberada por padrão após validação do backup/P0.
+    // Pode ser bloqueada explicitamente em homologação com EXPO_PUBLIC_ENABLE_WAREHOUSE_GEOCODING_SAVE=false.
+    const geocodingSaveEnabled = process.env.EXPO_PUBLIC_ENABLE_WAREHOUSE_GEOCODING_SAVE !== 'false';
 
     const load = useCallback(async () => {
         setLoading(true);

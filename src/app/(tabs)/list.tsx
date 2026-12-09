@@ -69,16 +69,36 @@ export default function ListScreen() {
             <View style={styles.container}>
                 {/* Header */}
                 <View style={styles.header}>
-                    <View>
+                    <View style={{ flex: 1 }}>
                         <Text style={styles.headerTitle}>Vitrine de Itens</Text>
                         <Text style={styles.headerSubtitle}>Ajude o próximo hoje</Text>
                     </View>
-                    <TouchableOpacity
-                        style={styles.dashboardBtn}
-                        onPress={() => router.push('/admin/dashboard')}
-                    >
-                        <MaterialIcons name="dashboard" size={24} color="#003366" />
-                    </TouchableOpacity>
+                    <View style={styles.headerActions}>
+                        <TouchableOpacity
+                            style={styles.dashboardBtn}
+                            onPress={() => router.push('/admin/dashboard')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Painel de estatísticas"
+                        >
+                            <MaterialIcons name="dashboard" size={22} color="#fff" />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={styles.dashboardBtn}
+                            onPress={() => router.push('/help')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Central de Ajuda"
+                        >
+                            <MaterialIcons name="help-outline" size={22} color="#fff" />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={styles.dashboardBtn}
+                            onPress={() => router.push('/settings')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Configurações, Privacidade e Conta"
+                        >
+                            <MaterialIcons name="settings" size={22} color="#fff" />
+                        </TouchableOpacity>
+                    </View>
                 </View>
 
                 {/* Filtros */}
@@ -226,10 +246,11 @@ export default function ListScreen() {
 const styles = StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: '#003366' },
     container: { flex: 1, backgroundColor: '#f8fafc' },
-    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 20, paddingBottom: 15, backgroundColor: '#003366' },
+    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 20, paddingBottom: 15, backgroundColor: '#003366', gap: 12 },
+    headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     headerTitle: { fontSize: 24, fontWeight: 'bold', color: '#fff' },
     headerSubtitle: { fontSize: 13, color: 'rgba(255,255,255,0.7)', marginTop: 2 },
-    dashboardBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
+    dashboardBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
     filterBar: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginVertical: 15 },
     filterBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: '#e2e8f0', gap: 6, justifyContent: 'center' },
     filterText: { color: '#003366', fontWeight: 'bold', fontSize: 12, flexShrink: 1 },
