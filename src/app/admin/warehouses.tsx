@@ -37,6 +37,7 @@ export default function AdminWarehouses() {
     const [address, setAddress] = useState('');
     const [latitudeInput, setLatitudeInput] = useState('');
     const [longitudeInput, setLongitudeInput] = useState('');
+    const [coordinatesDirty, setCoordinatesDirty] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [geocoding, setGeocoding] = useState(false);
     const [geocodeResults, setGeocodeResults] = useState<WarehouseGeocodeCandidate[]>([]);
@@ -170,8 +171,10 @@ export default function AdminWarehouses() {
     const handleLatitudeChange = (value: string) => {
         setFormMessage(null);
         setConfirmedLocation(null);
-        // Facilita colar "lat, lng" diretamente do Google Maps (ex.: "-23.5612, -46.5973")
-        const pairMatch = value.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+        setCoordinatesDirty(true);
+        // Aceita colar par "lat, lng" no formato inequívoco do Google Maps (ambos com ponto decimal, ex.: "-23.5612, -46.5973").
+        // Não divide números com vírgula decimal (ex.: "-23,5612").
+        const pairMatch = value.trim().match(/^(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)$/);
         if (pairMatch) {
             setLatitudeInput(pairMatch[1]);
             setLongitudeInput(pairMatch[2]);
@@ -183,6 +186,7 @@ export default function AdminWarehouses() {
     const handleLongitudeChange = (value: string) => {
         setFormMessage(null);
         setConfirmedLocation(null);
+        setCoordinatesDirty(true);
         setLongitudeInput(value);
     };
 
@@ -213,7 +217,7 @@ export default function AdminWarehouses() {
                 latitude: confirmedLocation.latitude,
                 longitude: confirmedLocation.longitude,
             };
-        } else if (hasLatText || hasLngText) {
+        } else if (coordinatesDirty && (hasLatText || hasLngText)) {
             if (!hasLatText || !hasLngText) {
                 setFormMessage('Informe tanto a latitude quanto a longitude, ou deixe ambos em branco.');
                 return;
@@ -264,6 +268,7 @@ export default function AdminWarehouses() {
         setAddress('');
         setLatitudeInput('');
         setLongitudeInput('');
+        setCoordinatesDirty(false);
         setOriginalAddress('');
         setOriginalHasLocation(false);
         invalidateGeocoding();
@@ -331,6 +336,8 @@ export default function AdminWarehouses() {
                 />
                 <TouchableOpacity
                     style={styles.editBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Editar ${item.name}`}
                     onPress={() => {
                         const hasCoords =
                             item.latitude !== null &&
@@ -344,6 +351,7 @@ export default function AdminWarehouses() {
                         setAddress(item.address);
                         setLatitudeInput(hasCoords ? String(item.latitude) : '');
                         setLongitudeInput(hasCoords ? String(item.longitude) : '');
+                        setCoordinatesDirty(false);
                         setOriginalAddress(item.address || '');
                         setOriginalHasLocation(hasCoords);
                         openEditor(item.address || '');
@@ -424,6 +432,9 @@ export default function AdminWarehouses() {
                                     currentAddressRef.current = value;
                                     setAddress(value);
                                     invalidateGeocoding();
+                                    setCoordinatesDirty(false);
+                                    setLatitudeInput('');
+                                    setLongitudeInput('');
                                     setFormMessage(null);
                                 }}
                             />
@@ -458,6 +469,7 @@ export default function AdminWarehouses() {
                                                     setConfirmedLocation(candidate);
                                                     setLatitudeInput(candidate.latitude.toFixed(6));
                                                     setLongitudeInput(candidate.longitude.toFixed(6));
+                                                    setCoordinatesDirty(true);
                                                 }}
                                                 style={styles.geocodeChoice}
                                             >
