@@ -4,15 +4,26 @@ import { getAuthRedirect } from "../src/app/_layout";
 import DeleteAccountWebScreen from "../src/app/delete-account";
 import PublicPrivacyScreen from "../src/app/privacy";
 
+jest.mock("expo-router", () => ({
+  useRouter: () => ({
+    back: jest.fn(),
+    canGoBack: jest.fn(() => true),
+    push: jest.fn(),
+    replace: jest.fn(),
+  }),
+}));
+
 describe("Public Routes", () => {
   it("renders DeleteAccountWebScreen without crashing", () => {
-    const { getByText } = render(<DeleteAccountWebScreen />);
-    expect(getByText("Exclusão de Conta")).toBeTruthy();
+    const { getAllByText, getByLabelText } = render(<DeleteAccountWebScreen />);
+    expect(getAllByText("Exclusão de Conta").length).toBeGreaterThan(0);
+    expect(getByLabelText("Voltar")).toBeTruthy();
   });
 
   it("renders PublicPrivacyScreen without crashing", () => {
-    const { getByText } = render(<PublicPrivacyScreen />);
-    expect(getByText("Política de Privacidade")).toBeTruthy();
+    const { getAllByText, getByLabelText } = render(<PublicPrivacyScreen />);
+    expect(getAllByText("Política de Privacidade").length).toBeGreaterThan(0);
+    expect(getByLabelText("Voltar")).toBeTruthy();
   });
 
   it("does not redirect unauthenticated users on public routes", () => {

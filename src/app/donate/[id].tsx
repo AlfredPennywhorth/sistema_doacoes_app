@@ -247,14 +247,14 @@ export default function DonationDetailScreen() {
                     )}
                     <View style={[
                         styles.badge,
+                        isAvailable && item.is_urgent && styles.badgeUrgent,
                         item.status === 'reserved' && styles.badgeReserved,
-                        item.status === 'donated' && styles.badgeDonated,
-                        item.is_urgent && styles.badgeUrgent
+                        item.status === 'donated' && styles.badgeDonated
                     ]}>
                         <Text style={styles.badgeText}>
                             {item.status === 'donated' ? 'RETIRADO' :
-                                (item.is_urgent ? 'URGENTE' :
-                                    (isAvailable ? 'Disponível' : (isReservedByMe ? 'Reservado por Você' : 'Reservado')))}
+                                (item.status === 'reserved' ? (isReservedByMe ? 'Reservado por Você' : 'Reservado') :
+                                    (item.is_urgent ? 'URGENTE • Disponível' : 'Disponível'))}
                         </Text>
                     </View>
                 </View>
@@ -522,11 +522,11 @@ const styles = StyleSheet.create({
     noPhotoHint: { fontSize: 13, color: '#64748b', textAlign: 'center' },
     badge: {
         position: 'absolute', bottom: 16, left: 16,
-        backgroundColor: '#059669', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8,
+        backgroundColor: '#16a34a', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8,
     },
-    badgeReserved: { backgroundColor: '#92400e' },
+    badgeReserved: { backgroundColor: '#dc2626' },
     badgeDonated: { backgroundColor: '#475569' },
-    badgeUrgent: { backgroundColor: '#dc2626' },
+    badgeUrgent: { backgroundColor: '#ea580c' },
     badgeText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
 
     infoBox: { padding: 20 },

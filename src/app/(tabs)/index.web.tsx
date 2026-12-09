@@ -486,22 +486,30 @@ export default function MapScreenWeb() {
         ) : visibleDonations.length === 0 ? (
           <Text style={styles.emptyText}>Nenhuma doação encontrada.</Text>
         ) : (
-          visibleDonations.map((item) => (
-            <TouchableOpacity
-              key={item.id}
-              style={styles.card}
-              onPress={() => router.push({ pathname: '/donate/[id]', params: { id: item.id } })}
-            >
-              <View style={[styles.badge, { backgroundColor: `${categoryColor(item.category)}20` }]}>
-                <MaterialIcons name={categoryIcon(item.category)} size={18} color={categoryColor(item.category)} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.title}>{item.title}</Text>
-                <Text style={styles.meta}>{item.category}</Text>
-              </View>
-              <MaterialIcons name="chevron-right" size={22} color="#94a3b8" />
-            </TouchableOpacity>
-          ))
+          visibleDonations.map((item) => {
+            const isReserved = item.status === 'reserved';
+            return (
+              <TouchableOpacity
+                key={item.id}
+                style={[styles.card, isReserved ? styles.cardReserved : styles.cardAvailable]}
+                onPress={() => router.push({ pathname: '/donate/[id]', params: { id: item.id } })}
+              >
+                <View style={[styles.badge, { backgroundColor: `${categoryColor(item.category)}20` }]}>
+                  <MaterialIcons name={categoryIcon(item.category)} size={18} color={categoryColor(item.category)} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.cardTitleRow}>
+                    <Text style={styles.title}>{item.title}</Text>
+                    <View style={[styles.statusPill, isReserved ? styles.statusPillReserved : styles.statusPillAvailable]}>
+                      <Text style={styles.statusPillText}>{isReserved ? 'RESERVADO' : 'DISPONÍVEL'}</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.meta}>{item.category}</Text>
+                </View>
+                <MaterialIcons name="chevron-right" size={22} color="#94a3b8" />
+              </TouchableOpacity>
+            );
+          })
         )}
         <View style={styles.legalFooter}>
           <TouchableOpacity onPress={() => router.push('/help')} accessibilityRole="link">
@@ -601,11 +609,43 @@ const styles = StyleSheet.create({
   card: {
     borderWidth: 1,
     borderColor: '#e2e8f0',
+    borderLeftWidth: 5,
     borderRadius: 12,
     padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    backgroundColor: '#fff',
+  },
+  cardAvailable: {
+    borderLeftColor: '#16a34a',
+  },
+  cardReserved: {
+    borderLeftColor: '#dc2626',
+    backgroundColor: '#fef2f2',
+  },
+  cardTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  statusPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  statusPillAvailable: {
+    backgroundColor: '#16a34a',
+  },
+  statusPillReserved: {
+    backgroundColor: '#dc2626',
+  },
+  statusPillText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '700',
   },
   badge: {
     width: 32,
