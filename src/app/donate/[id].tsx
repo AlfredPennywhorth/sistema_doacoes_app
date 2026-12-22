@@ -54,7 +54,7 @@ export default function DonationDetailScreen() {
         if (type === 'success') {
             setTimeout(() => setFeedback(null), 6000);
         } else {
-            setTimeout(() => setFeedback(null), 4000);
+            setTimeout(() => setFeedback(null), 8000);
         }
     };
 
@@ -160,8 +160,14 @@ export default function DonationDetailScreen() {
         if (!confirmed) return;
 
         setReserving(true);
-        const result = await deleteItem(id);
-        setReserving(false);
+        let result: { success: boolean; message?: string };
+        try {
+            result = await deleteItem(id);
+        } catch {
+            result = { success: false, message: 'Erro ao excluir item. Tente novamente.' };
+        } finally {
+            setReserving(false);
+        }
         if (result.success) {
             // Voltar às abas existentes em vez de empilhar nova instância.
             if (router.canGoBack()) {
@@ -436,8 +442,11 @@ export default function DonationDetailScreen() {
                                 )}
 
                                 <TouchableOpacity
-                                    style={styles.deleteBtn}
+                                    style={[styles.deleteBtn, reserving && { opacity: 0.6 }]}
                                     onPress={handleDeleteItem}
+                                    disabled={reserving}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Excluir Item Permanentemente"
                                 >
                                     <MaterialIcons name="delete-forever" size={20} color="#b91c1c" />
                                     <Text style={styles.deleteBtnText}>Excluir Item Permanentemente</Text>
@@ -448,8 +457,11 @@ export default function DonationDetailScreen() {
                         {/* Botão de Excluir para Admin (mesmo que não seja o dono) */}
                         {isAdmin && item.user_id !== user?.id && (
                             <TouchableOpacity
-                                style={[styles.deleteBtn, { marginTop: 16 }]}
+                                style={[styles.deleteBtn, { marginTop: 16 }, reserving && { opacity: 0.6 }]}
                                 onPress={handleDeleteItem}
+                                disabled={reserving}
+                                accessibilityRole="button"
+                                accessibilityLabel="Excluir como Administrador"
                             >
                                 <MaterialIcons name="admin-panel-settings" size={20} color="#b91c1c" />
                                 <Text style={styles.deleteBtnText}>Excluir como Administrador</Text>
