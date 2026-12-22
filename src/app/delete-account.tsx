@@ -67,9 +67,9 @@ export default function DeleteAccountWebScreen() {
           <Text style={styles.title}>Exclusão de Conta</Text>
 
           <Text style={styles.text}>
-            Se você deseja excluir a sua conta do aplicativo **Sistema de
-            Doações** e remover os seus dados dos nossos servidores, você possui
-            duas opções:
+            Se você deseja excluir a sua conta do aplicativo{" "}
+            <Text style={styles.bold}>Sistema de Doações</Text> e remover os
+            seus dados dos nossos servidores, você possui duas opções:
           </Text>
 
           <View style={styles.card}>
@@ -77,10 +77,13 @@ export default function DeleteAccountWebScreen() {
               Opção 1: Pelo Aplicativo (Recomendado)
             </Text>
             <Text style={styles.text}>
-              1. Abra o aplicativo e faça o login. 2. Acesse a tela do mapa e
-              clique na sua foto/ícone de **Perfil / Configurações**. 3. Clique
-              em **Excluir minha conta**. 4. Digite EXCLUIR e confirme. Os dados
-              serão removidos imediatamente.
+              1. Abra o aplicativo e faça o login.{"\n"}
+              2. Acesse a tela do mapa e clique na sua foto/ícone de{" "}
+              <Text style={styles.bold}>Perfil / Configurações</Text>.{"\n"}
+              3. Clique em{" "}
+              <Text style={styles.bold}>Excluir minha conta</Text>.{"\n"}
+              4. Digite EXCLUIR e confirme. Os dados serão removidos
+              imediatamente.
             </Text>
           </View>
 
@@ -90,10 +93,13 @@ export default function DeleteAccountWebScreen() {
               Caso não tenha mais o aplicativo instalado, você pode solicitar a
               exclusão enviando um e-mail para nossa equipe de suporte.
               {"\n\n"}
-              **O que será excluído:** - Seu nome, e-mail e telefone de
-              cadastro. - Informações exatas de endereço (residência para
-              retirada). - Fotos e imagens pessoais (como fotos do perfil e de
-              doações excluídas). - Suas credenciais de login.
+              <Text style={styles.bold}>O que será excluído:</Text>
+              {"\n"}- Seu nome, e-mail e telefone de cadastro.
+              {"\n"}- Informações exatas de endereço (residência para
+              retirada).
+              {"\n"}- Fotos e imagens pessoais (como fotos do perfil e de
+              doações excluídas).
+              {"\n"}- Suas credenciais de login.
               {"\n\n"}A exclusão remove os dados vinculados à conta sem manter
               histórico pessoal identificável.
             </Text>
@@ -171,6 +177,10 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 24,
     marginBottom: 20,
+  },
+  bold: {
+    fontWeight: "bold",
+    color: "#1e293b",
   },
   cardTitle: {
     fontSize: 18,

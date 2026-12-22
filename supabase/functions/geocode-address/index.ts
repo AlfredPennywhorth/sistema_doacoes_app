@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 // Simple in-memory cache for edge function instances (resets when instances are scaled/restarted)
 const cache = new Map<string, { data: any; timestamp: number }>();
@@ -16,6 +17,24 @@ serve(async (req) => {
   }
 
   try {
+    // Exige JWT de usuario autenticado (mesmo padrao da funcao delete-user:
+    // validar o token no servidor via auth.getUser). A chave anonima sozinha
+    // nao identifica usuario e e rejeitada, evitando abuso da cota do
+    // Nominatim por terceiros sem conta.
+    const authorization = req.headers.get('Authorization') ?? '';
+    const supabase = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+      { global: { headers: { Authorization: authorization } } },
+    );
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
+      return new Response(
+        JSON.stringify({ error: 'Unauthorized' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const body = await req.json();
     const { address, query } = body;
     const freeTextQuery = typeof query === 'string' ? query.trim() : '';
@@ -67,7 +86,7 @@ serve(async (req) => {
     const response = await fetch(nominatimUrl, {
       headers: {
         // Required by Nominatim Policy
-        'User-Agent': 'SistemaDeDoacoesApp/1.0 (test@example.com)' // Ideally, configure email via env
+        'User-Agent': 'SistemaDeDoacoesApp/1.0 (andre.w.souza@outlook.com.br)' // E-mail publico de suporte, conforme politica de privacidade
       },
       signal: controller.signal
     });

@@ -5,13 +5,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-const draft = fs.readFileSync(path.join(root, 'supabase/pending/20261105_secure_donations_draft.sql'), 'utf8');
+const draft = fs.readFileSync(path.join(root, 'supabase/applied/20261105_secure_donations_draft.sql'), 'utf8');
 const checks = fs.readFileSync(path.join(root, 'supabase/diagnostics/20261110_p0_authorization_assertions.sql'), 'utf8');
 const service = fs.readFileSync(path.join(root, 'src/services/databaseService.js'), 'utf8');
 const normalized = (s) => s.replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').toLowerCase();
 
-test('migration remains explicitly gated and transactional', () => {
-  assert.match(draft, /DRAFT \/ GATE PENDENTE/);
+test('applied migration remains archived, recorded and transactional', () => {
+  assert.match(draft, /APLICADA EM PRODUCAO EM 08\/12\/2026/);
+  assert.match(draft, /NAO EXECUTAR NOVAMENTE/);
   assert.match(normalized(draft), /\bbegin\s*;/);
   assert.match(normalized(draft), /\bcommit\s*;/);
   assert.match(draft, /CREATE TABLE IF NOT EXISTS public\.item_pickup_details/i);
