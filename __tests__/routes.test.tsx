@@ -46,4 +46,13 @@ describe("Public Routes", () => {
   it("redirects authenticated users away from auth routes", () => {
     expect(getAuthRedirect(false, true, "auth")).toBe("/(tabs)");
   });
+
+  it("keeps the recovery session on the reset-password route", () => {
+    expect(
+      getAuthRedirect(false, true, "auth", false, "reset-password"),
+    ).toBeNull();
+    expect(getAuthRedirect(false, true, "auth", false, "login")).toBe(
+      "/(tabs)",
+    );
+  });
 });

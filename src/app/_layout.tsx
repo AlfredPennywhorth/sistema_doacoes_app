@@ -29,6 +29,7 @@ export function getAuthRedirect(
   hasUser: boolean,
   firstSegment: string | undefined,
   allowGuestTestAccess = false,
+  secondSegment?: string,
 ): string | null {
   if (loading) return null;
 
@@ -37,9 +38,14 @@ export function getAuthRedirect(
     ? publicRoutes.includes(firstSegment)
     : false;
   const inAuthGroup = firstSegment === "auth";
+  // A tela de redefinição é aberta pelo link do e-mail já com uma sessão
+  // de recuperação ativa; ela não pode ser redirecionada para a área
+  // logada antes de a nova senha ser definida.
+  const isResetPasswordRoute =
+    inAuthGroup && secondSegment === "reset-password";
 
   if (!hasUser && !isPublicRoute && !allowGuestTestAccess) return "/auth/login";
-  if (hasUser && inAuthGroup) return "/(tabs)";
+  if (hasUser && inAuthGroup && !isResetPasswordRoute) return "/(tabs)";
 
   return null;
 }
@@ -59,6 +65,7 @@ function RootLayoutNav() {
       Boolean(user),
       segments[0],
       allowGuestTestAccess,
+      segments[1],
     );
 
     if (redirectTo) {
@@ -84,6 +91,7 @@ function RootLayoutNav() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="auth/login" options={{ headerShown: false }} />
         <Stack.Screen name="auth/register" options={{ headerShown: false }} />
+        <Stack.Screen name="auth/reset-password" options={{ headerShown: false }} />
         <Stack.Screen name="donate/new" options={{ headerShown: false }} />
         <Stack.Screen name="donate/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="legal/terms" options={{ headerShown: false }} />

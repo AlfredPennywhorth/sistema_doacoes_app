@@ -7,12 +7,15 @@ import { useAuth } from '@/hooks/useAuth';
 
 export default function LoginScreen() {
     const router = useRouter();
-    const { signIn } = useAuth();
+    const { signIn, signInWithGoogle, resetPassword } = useAuth();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
+    const [googleLoading, setGoogleLoading] = useState(false);
+    const [resetLoading, setResetLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [info, setInfo] = useState<string | null>(null);
 
     const handleLogin = async () => {
         if (!email || !password) {
@@ -21,12 +24,50 @@ export default function LoginScreen() {
         }
         setLoading(true);
         setError(null);
+        setInfo(null);
         const { error } = await signIn(email, password);
         setLoading(false);
         if (error) {
             setError('E-mail ou senha incorretos.');
         } else {
             router.replace('/(tabs)');
+        }
+    };
+
+    const handleGoogleLogin = async () => {
+        setGoogleLoading(true);
+        setError(null);
+        setInfo(null);
+        const { error } = await signInWithGoogle();
+        // Na web, em caso de sucesso o navegador é redirecionado para o
+        // Google; se voltarmos até aqui, houve erro ou a plataforma não
+        // suporta o fluxo ainda.
+        setGoogleLoading(false);
+        if (error) {
+            setError(
+                error.includes('versão web')
+                    ? error
+                    : 'Não foi possível iniciar o login com Google. Tente novamente ou use e-mail e senha.',
+            );
+        }
+    };
+
+    const handleForgotPassword = async () => {
+        const trimmedEmail = email.trim();
+        if (!trimmedEmail) {
+            setInfo(null);
+            setError('Informe seu e-mail no campo acima para receber o link de redefinição de senha.');
+            return;
+        }
+        setResetLoading(true);
+        setError(null);
+        setInfo(null);
+        const { error } = await resetPassword(trimmedEmail);
+        setResetLoading(false);
+        if (error) {
+            setError('Não foi possível enviar o link agora. Tente novamente em alguns minutos.');
+        } else {
+            setInfo('Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha. Verifique também a caixa de spam.');
         }
     };
 
@@ -95,12 +136,21 @@ export default function LoginScreen() {
                                     <MaterialIcons name={showPassword ? "visibility-off" : "visibility"} size={20} color="#94a3b8" />
                                 </TouchableOpacity>
                             </View>
-                            <TouchableOpacity style={styles.forgotPassword}>
-                                <Text style={styles.forgotPasswordText}>Esqueceu a senha?</Text>
+                            <TouchableOpacity
+                                style={styles.forgotPassword}
+                                onPress={handleForgotPassword}
+                                disabled={resetLoading}
+                                accessibilityRole="button"
+                                accessibilityLabel="Esqueceu a senha? Receber link de redefinição por e-mail"
+                            >
+                                <Text style={styles.forgotPasswordText}>
+                                    {resetLoading ? 'Enviando link...' : 'Esqueceu a senha?'}
+                                </Text>
                             </TouchableOpacity>
                         </View>
 
                         {error && <Text style={styles.errorText}>{error}</Text>}
+                        {info && <Text style={styles.infoText}>{info}</Text>}
 
                         <TouchableOpacity style={[styles.loginBtn, loading && { opacity: 0.7 }]} onPress={handleLogin} disabled={loading} activeOpacity={0.8}>
                             {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.loginBtnText}>Entrar</Text>}
@@ -110,19 +160,28 @@ export default function LoginScreen() {
                     {/* Divider */}
                     <View style={styles.dividerContainer}>
                         <View style={styles.dividerLine} />
-                        <Text style={styles.dividerText}>OU ENTRAR COM</Text>
+                        <Text style={styles.dividerText}>OU</Text>
                         <View style={styles.dividerLine} />
                     </View>
 
                     {/* Social Login */}
                     <View style={styles.socialContainer}>
-                        <TouchableOpacity style={styles.socialBtn}>
-                            <FontAwesome5 name="google" size={18} color="#db4437" />
-                            <Text style={styles.socialBtnText}>Google</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity style={styles.socialBtn}>
-                            <FontAwesome5 name="apple" size={20} color="#000" />
-                            <Text style={styles.socialBtnText}>Apple</Text>
+                        <TouchableOpacity
+                            style={[styles.socialBtn, googleLoading && { opacity: 0.7 }]}
+                            onPress={handleGoogleLogin}
+                            disabled={googleLoading}
+                            activeOpacity={0.8}
+                            accessibilityRole="button"
+                            accessibilityLabel="Entrar com Google"
+                        >
+                            {googleLoading ? (
+                                <ActivityIndicator color="#db4437" />
+                            ) : (
+                                <>
+                                    <FontAwesome5 name="google" size={18} color="#db4437" />
+                                    <Text style={styles.socialBtnText}>Entrar com Google</Text>
+                                </>
+                            )}
                         </TouchableOpacity>
                     </View>
 
@@ -372,6 +431,12 @@ const styles = StyleSheet.create({
     },
     errorText: {
         color: '#dc2626',
+        fontSize: 13,
+        textAlign: 'center',
+        marginBottom: 8,
+    },
+    infoText: {
+        color: '#15803d',
         fontSize: 13,
         textAlign: 'center',
         marginBottom: 8,
