@@ -134,6 +134,7 @@ export default function MapScreenWeb() {
   const [mapAttempt, setMapAttempt] = useState(0);
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
   const mapRef = useRef<any>(null);
+  const mapContainerRef = useRef<any>(null);
   const markersRef = useRef<any[]>([]);
 
   const loadData = React.useCallback(async () => {
@@ -170,6 +171,14 @@ export default function MapScreenWeb() {
   useFocusEffect(
     React.useCallback(() => {
       loadData();
+      // Ao voltar para a aba, o canvas pode estar em branco (a tela fica
+      // montada e oculta sob o detalhe). Redimensionar e repintar após o
+      // layout ficar visível evita o mapa azul/vazio.
+      const frame = requestAnimationFrame(() => {
+        mapRef.current?.resize();
+        mapRef.current?.triggerRepaint();
+      });
+      return () => cancelAnimationFrame(frame);
     }, [loadData])
   );
 
@@ -221,7 +230,7 @@ export default function MapScreenWeb() {
       .then((MapLibre) => {
         if (!active || !MapLibre || mapRef.current) return;
 
-        const element = document.getElementById('donations-map');
+        const element = mapContainerRef.current;
         if (!element) return;
 
         // MapLibre GL JS v5.24 distribuído em UMD não garante a API
@@ -253,7 +262,9 @@ export default function MapScreenWeb() {
         mapLoadTimeout = setTimeout(() => {
           if (active) setMapError('O mapa demorou para carregar. Tente novamente ou consulte a lista de doações.');
         }, 20000);
+        let mapLoaded = false;
         map.once('load', () => {
+          mapLoaded = true;
           if (mapLoadTimeout) clearTimeout(mapLoadTimeout);
           if (active) {
             setMapError(null);
@@ -263,8 +274,19 @@ export default function MapScreenWeb() {
         });
         map.on('error', (event: any) => {
           console.error('[MapScreenWeb] Falha de recurso do mapa:', event.error);
-          // Erros isolados de tile não devem esconder um mapa já funcional.
-          // Falhas na inicialização são diagnosticadas na homologação.
+          // Erro de estilo/fonte antes do primeiro load deixa o mapa azul e
+          // vazio: mostrar a mensagem com "Tentar novamente". Erros isolados
+          // de tile depois do load não devem esconder um mapa já funcional.
+          if (active && !mapLoaded) {
+            if (mapLoadTimeout) clearTimeout(mapLoadTimeout);
+            setMapError('Não foi possível carregar o mapa. Tente novamente ou consulte a lista de doações.');
+          }
+        });
+        // Se o navegador descartar o contexto WebGL (tela oculta, memória),
+        // o canvas apaga e nada repinta: recriar o mapa.
+        map.getCanvas()?.addEventListener('webglcontextlost', (event: Event) => {
+          event.preventDefault();
+          if (active) setMapAttempt((attempt) => attempt + 1);
         });
       })
       .catch((error) => {
@@ -426,7 +448,7 @@ export default function MapScreenWeb() {
           </View>
         </View>
 
-        <View nativeID="donations-map" style={styles.map} />
+        <View ref={(node: any) => { mapContainerRef.current = node; }} style={styles.map} />
 
         {mapError && (
           <View style={styles.mapMessage}>

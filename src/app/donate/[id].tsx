@@ -163,7 +163,12 @@ export default function DonationDetailScreen() {
         const result = await deleteItem(id);
         setReserving(false);
         if (result.success) {
-            router.replace('/(tabs)/list');
+            // Voltar às abas existentes em vez de empilhar nova instância.
+            if (router.canGoBack()) {
+                router.back();
+            } else {
+                router.replace('/(tabs)/list');
+            }
         } else {
             showFeedback('error', result.message || 'Erro ao excluir item.');
         }
@@ -408,23 +413,27 @@ export default function DonationDetailScreen() {
                         )}
 
                         {/* Botões de Ação para o Doador */}
-                        {item.user_id === user?.id && item.status === 'reserved' && (
+                        {item.user_id === user?.id && (
                             <View style={styles.donorActions}>
-                                <TouchableOpacity
-                                    style={styles.confirmCollectedBtn}
-                                    onPress={handleConfirmCollection}
-                                >
-                                    <MaterialIcons name="check-circle" size={20} color="#059669" />
-                                    <Text style={styles.confirmCollectedText}>Confirmar Retirada</Text>
-                                </TouchableOpacity>
+                                {item.status === 'reserved' && (
+                                    <>
+                                        <TouchableOpacity
+                                            style={styles.confirmCollectedBtn}
+                                            onPress={handleConfirmCollection}
+                                        >
+                                            <MaterialIcons name="check-circle" size={20} color="#059669" />
+                                            <Text style={styles.confirmCollectedText}>Confirmar Retirada</Text>
+                                        </TouchableOpacity>
 
-                                <TouchableOpacity
-                                    style={styles.cancelReservationBtn}
-                                    onPress={handleCancelReservation}
-                                >
-                                    <MaterialIcons name="cancel" size={20} color="#dc2626" />
-                                    <Text style={styles.cancelReservationText}>Liberar Item (Cancelar Reserva)</Text>
-                                </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={styles.cancelReservationBtn}
+                                            onPress={handleCancelReservation}
+                                        >
+                                            <MaterialIcons name="cancel" size={20} color="#dc2626" />
+                                            <Text style={styles.cancelReservationText}>Liberar Item (Cancelar Reserva)</Text>
+                                        </TouchableOpacity>
+                                    </>
+                                )}
 
                                 <TouchableOpacity
                                     style={styles.deleteBtn}
