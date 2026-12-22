@@ -60,12 +60,15 @@ function RootLayoutNav() {
     __DEV__ && process.env.EXPO_PUBLIC_ALLOW_GUEST_TEST_ACCESS === "true";
 
   useEffect(() => {
+    // useSegments tipa o retorno como tupla de comprimento fixo; tratar
+    // como lista permite acessar o segundo segmento com segurança.
+    const routeSegments: readonly string[] = segments;
     const redirectTo = getAuthRedirect(
       loading,
       Boolean(user),
-      segments[0],
+      routeSegments[0],
       allowGuestTestAccess,
-      segments[1],
+      routeSegments[1],
     );
 
     if (redirectTo) {
