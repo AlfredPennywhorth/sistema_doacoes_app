@@ -80,10 +80,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const resetPassword = async (email: string) => {
         const origin = getWebOrigin();
-        const { error } = await supabase.auth.resetPasswordForEmail(
-            email,
-            origin ? { redirectTo: `${origin}/auth/reset-password` } : undefined,
-        );
+        // No nativo não há origem web; o link do e-mail leva à página de
+        // redefinição da versão web publicada, que conclui a troca de senha.
+        const redirectTo = `${origin ?? 'https://sistema-doacoes-app.pages.dev'}/auth/reset-password`;
+        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
         return { error: error?.message ?? null };
     };
 
