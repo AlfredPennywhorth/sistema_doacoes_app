@@ -11,6 +11,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import "react-native-reanimated";
 
+import { ConfirmDialogProvider } from "@/components/ConfirmDialogProvider";
 import { UpdateHandler } from "@/components/UpdateHandler";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
@@ -121,8 +122,10 @@ export default function RootLayout() {
 
   return (
     <AuthProvider>
-      <UpdateHandler />
-      <RootLayoutNav />
+      <ConfirmDialogProvider>
+        <UpdateHandler />
+        <RootLayoutNav />
+      </ConfirmDialogProvider>
     </AuthProvider>
   );
 }

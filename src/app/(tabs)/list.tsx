@@ -1,7 +1,7 @@
 import { getDonations, getWarehouses } from '@/services/databaseService';
 import { MaterialIcons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
     ActivityIndicator, FlatList, Modal,
     RefreshControl,
@@ -52,9 +52,13 @@ export default function ListScreen() {
         }
     }, [selectedCategory]);
 
-    useEffect(() => {
-        load();
-    }, [load]);
+    // Recarrega ao ganhar foco (ex.: voltar após excluir um item),
+    // para a lista não mostrar itens já removidos.
+    useFocusEffect(
+        useCallback(() => {
+            load();
+        }, [load])
+    );
 
     const filteredDonations = useMemo(() => {
         return donations.filter(item => {

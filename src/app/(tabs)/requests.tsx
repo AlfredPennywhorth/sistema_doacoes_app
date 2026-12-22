@@ -2,8 +2,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { confirmItemCollection, createItemRequest, deleteItemRequest, getItemRequests, getMyDonations, getMyReservations, getProfile, releaseItem } from '@/services/databaseService';
 import { confirmAction, showNotice } from '@/utils/dialog';
 import { MaterialIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     FlatList,
@@ -60,9 +60,13 @@ export default function RequestsScreen() {
         }
     }, [user]);
 
-    useEffect(() => {
-        load();
-    }, [load]);
+    // Recarrega ao ganhar foco (ex.: voltar após excluir um item),
+    // para a lista não mostrar itens já removidos.
+    useFocusEffect(
+        useCallback(() => {
+            load();
+        }, [load])
+    );
 
     const onRefresh = async () => {
         setRefreshing(true);
