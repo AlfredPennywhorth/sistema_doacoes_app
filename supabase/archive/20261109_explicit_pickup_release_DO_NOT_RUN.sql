@@ -1,3 +1,10 @@
+-- ARQUIVO HISTORICO - NAO EXECUTAR
+-- Arquivado em 22/12/2026: rascunho superado. O contrato de segunda
+-- confirmacao foi unificado na migracao
+-- supabase/applied/20261105_secure_donations_draft.sql, aplicada em
+-- producao em 08/12/2026. Executar este arquivo isoladamente e proibido.
+-- Conteudo original abaixo, sem alteracoes.
+
 -- DRAFT — NÃO EXECUTAR ISOLADAMENTE.
 -- NOTA DE CONSOLIDAÇÃO P0: este contrato de segunda confirmação foi unificado em
 -- supabase/pending/20261105_secure_donations_draft.sql para execução transacional única.

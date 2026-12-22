@@ -1,4 +1,8 @@
--- DRAFT / GATE PENDENTE: NAO EXECUTAR SEM BACKUP E HOMOLOGACAO.
+-- APLICADA EM PRODUCAO EM 08/12/2026 (transacao unica, backup validado,
+-- 18/18 assertivas P0 PASS; registro na issue #16). NAO EXECUTAR NOVAMENTE.
+-- Arquivada em supabase/applied/ em 22/12/2026, fora de supabase/migrations/
+-- para nao ser reaplicada por `supabase db push`. Conteudo original abaixo,
+-- sem alteracoes, apenas com o cabecalho de gate substituido por este registro.
 -- Sistema de Doacoes: adequacao de privacidade e RPCs transacionais.
 -- Preserva auth.users, profiles, 11 doacoes de teste e referencias existentes.
 -- Executar em transacao UNICA somente apos alinhar o cliente a estas RPCs.

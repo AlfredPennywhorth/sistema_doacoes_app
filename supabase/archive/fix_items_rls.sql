@@ -1,4 +1,15 @@
 -- ============================================================
+-- ARQUIVO HISTORICO - NAO EXECUTAR / NAO REAPLICAR
+-- Arquivado em 22/12/2026: este script legado criava politicas
+-- permissivas (SELECT USING (true) para autenticados e UPDATE de
+-- reserva generico), substituidas pela migracao de seguranca P0
+-- aplicada em producao em 08/12/2026
+-- (supabase/applied/20261105_secure_donations_draft.sql).
+-- Reaplicar este arquivo reabriria o vazamento de endereco/telefone
+-- corrigido no P0. Mantido apenas como registro historico.
+-- ============================================================
+
+-- ============================================================
 -- Correção: Tabela items - colunas e políticas RLS
 -- Execute este script no Supabase Dashboard > SQL Editor
 -- ============================================================

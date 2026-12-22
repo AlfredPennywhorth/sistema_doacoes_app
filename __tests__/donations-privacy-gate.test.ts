@@ -5,7 +5,7 @@ const source = fs.readFileSync(
   path.join(process.cwd(), 'src/services/databaseService.js'), 'utf8'
 );
 const pendingSql = fs.readFileSync(
-  path.join(process.cwd(), 'supabase/pending/20261105_secure_donations_draft.sql'),
+  path.join(process.cwd(), 'supabase/applied/20261105_secure_donations_draft.sql'),
   'utf8'
 );
 
