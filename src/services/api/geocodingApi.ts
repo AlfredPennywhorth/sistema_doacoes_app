@@ -16,12 +16,12 @@ export interface GeocodingResult {
   latitude: number;
   longitude: number;
   displayName?: string;
-  source: 'nominatim';
+  source: 'geoapify' | 'brasilapi-cep' | 'nominatim';
 }
 
 /**
  * Invokes the Supabase Edge Function to geocode an address.
- * NEVER calls Nominatim directly from the client.
+ * NEVER calls the geocoding provider directly from the client.
  */
 export async function geocodeAddress(
   address: StructuredAddress

@@ -452,7 +452,7 @@ export default function AdminWarehouses() {
                                 </Text>
                             </TouchableOpacity>
                             <Text style={styles.geocodeHelp}>
-                                Sugestões do OpenStreetMap/Photon. Verifique o ponto antes de confirmar.
+                                Localização: Powered by Geoapify | © OpenStreetMap contributors. Verifique o ponto antes de confirmar.
                                 Esta consulta é feita apenas quando você solicita.
                             </Text>
                             {formMessage && (
