@@ -1,10 +1,16 @@
-// Geocodificação de endereço via Nominatim (OpenStreetMap), somente para
-// usuários autenticados. Contrato com o cliente:
+// Geocodificação de endereço, somente para usuários autenticados.
+// Provedor principal: Geoapify (chave no segredo GEOAPIFY_API_KEY).
+// Reserva: BrasilAPI CEP v2, quando houver CEP válido.
+// Contrato com o cliente:
 //   entrada:  { address: { street, number, city, state, cep } } ou { query }
 //   saída:    { latitude, longitude, displayName, source } ou null (200)
 // Endereço não encontrado e falha transitória do serviço externo respondem
 // null com 200 (registrando o erro no servidor), para nunca derrubar o
 // cadastro de doação no aplicativo.
+//
+// Histórico: o Nominatim público passou a recusar (HTTP 403) as
+// requisições vindas desta Edge Function, mesmo identificada conforme a
+// política de uso; por isso a troca de provedor em 23/12/2026.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // Simple in-memory cache for edge function instances (resets when instances are scaled/restarted)
@@ -23,11 +29,6 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type",
 };
 
-// Identificação exigida pela política de uso do Nominatim: User-Agent
-// válido com o aplicativo e contato, e e-mail também como parâmetro.
-const CONTACT_EMAIL = "andre.w.souza@outlook.com.br"; // e-mail público de suporte
-const USER_AGENT = `SistemaDeDoacoesApp/1.0 (${CONTACT_EMAIL})`;
-
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -37,27 +38,26 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function fetchNominatim(url: string): Promise<GeocodeResult | null> {
-  // Até 2 tentativas para falha transitória (rede, 429, 5xx), respeitando
-  // o limite de 1 requisição/segundo da política do Nominatim.
+async function fetchJson(
+  url: string,
+  provider: string,
+): Promise<unknown | null> {
+  // Até 2 tentativas para falha transitória (rede, 429, 5xx).
   for (let attempt = 1; attempt <= 2; attempt++) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 6000);
     try {
       const response = await fetch(url, {
-        headers: {
-          "User-Agent": USER_AGENT,
-          "Accept": "application/json",
-          "Accept-Language": "pt-BR",
-        },
+        headers: { "Accept": "application/json" },
         signal: controller.signal,
       });
 
       if (!response.ok) {
-        // Corpo truncado só para diagnóstico; sem dados do usuário.
+        // Corpo truncado só para diagnóstico; sem dados do usuário e
+        // sem a chave (a URL nunca é registrada).
         const detail = (await response.text().catch(() => "")).slice(0, 200);
         console.error(
-          `geocode-address: Nominatim HTTP ${response.status} (tentativa ${attempt}): ${detail}`,
+          `geocode-address: ${provider} HTTP ${response.status} (tentativa ${attempt}): ${detail}`,
         );
         const transient = response.status === 429 || response.status >= 500;
         if (transient && attempt < 2) {
@@ -67,31 +67,11 @@ async function fetchNominatim(url: string): Promise<GeocodeResult | null> {
         return null;
       }
 
-      const data: unknown = await response.json().catch(() => null);
-      if (!Array.isArray(data)) {
-        console.error("geocode-address: resposta do Nominatim não é uma lista JSON");
-        return null;
-      }
-      if (data.length === 0) {
-        return null; // endereço não encontrado: null com 200, como o cliente espera
-      }
-
-      const latitude = Number.parseFloat(data[0]?.lat);
-      const longitude = Number.parseFloat(data[0]?.lon);
-      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-        console.error("geocode-address: coordenadas inválidas na resposta do Nominatim");
-        return null;
-      }
-      return {
-        latitude,
-        longitude,
-        displayName: String(data[0]?.display_name ?? ""),
-        source: "nominatim",
-      };
+      return await response.json().catch(() => null);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(
-        `geocode-address: falha ao consultar o Nominatim (tentativa ${attempt}): ${message}`,
+        `geocode-address: falha ao consultar ${provider} (tentativa ${attempt}): ${message}`,
       );
       if (attempt < 2) {
         await sleep(1100);
@@ -105,6 +85,73 @@ async function fetchNominatim(url: string): Promise<GeocodeResult | null> {
   return null;
 }
 
+async function fetchGeoapify(
+  text: string,
+  apiKey: string,
+): Promise<GeocodeResult | null> {
+  const params = new URLSearchParams({
+    text,
+    lang: "pt",
+    filter: "countrycode:br",
+    limit: "1",
+    format: "json",
+    apiKey,
+  });
+  const data = await fetchJson(
+    `https://api.geoapify.com/v1/geocode/search?${params.toString()}`,
+    "Geoapify",
+  ) as { results?: Array<Record<string, unknown>> } | null;
+
+  const first = data?.results?.[0];
+  if (!first) {
+    return null; // não encontrado ou falha: tenta a reserva por CEP
+  }
+  const latitude = Number(first.lat);
+  const longitude = Number(first.lon);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    console.error("geocode-address: coordenadas inválidas na resposta da Geoapify");
+    return null;
+  }
+  return {
+    latitude,
+    longitude,
+    displayName: String(first.formatted ?? ""),
+    source: "geoapify",
+  };
+}
+
+async function fetchBrasilApiCep(
+  cepDigits: string,
+): Promise<GeocodeResult | null> {
+  const data = await fetchJson(
+    `https://brasilapi.com.br/api/cep/v2/${cepDigits}`,
+    "BrasilAPI",
+  ) as {
+    street?: string;
+    neighborhood?: string;
+    city?: string;
+    state?: string;
+    location?: { coordinates?: { latitude?: string; longitude?: string } };
+  } | null;
+
+  const coords = data?.location?.coordinates;
+  const latitude = Number.parseFloat(coords?.latitude ?? "");
+  const longitude = Number.parseFloat(coords?.longitude ?? "");
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    return null; // CEP sem coordenadas: null com 200, como o cliente espera
+  }
+  const parts = [data?.street, data?.neighborhood, data?.city, data?.state]
+    .filter(Boolean)
+    .join(", ");
+  return {
+    latitude,
+    longitude,
+    displayName: parts,
+    // Coordenada do trecho do CEP, não necessariamente do número do imóvel.
+    source: "brasilapi-cep",
+  };
+}
+
 Deno.serve(async (req) => {
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
@@ -114,8 +161,8 @@ Deno.serve(async (req) => {
   try {
     // Exige JWT de usuário autenticado (mesmo padrão da função delete-user:
     // validar o token no servidor via auth.getUser). A chave anônima sozinha
-    // não identifica usuário e é rejeitada, evitando abuso da cota do
-    // Nominatim por terceiros sem conta.
+    // não identifica usuário e é rejeitada, evitando abuso da cota da
+    // Geoapify por terceiros sem conta.
     const authorization = req.headers.get("Authorization") ?? "";
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
@@ -135,44 +182,51 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "Address is required" }, 400);
     }
 
-    // Build Nominatim query
-    // Supports either free-text `query` (preserves full address/municipality)
-    // or structured `address` ({ street, number, city, state, cep }).
-    const qParams = new URLSearchParams();
-    if (freeTextQuery) {
-      qParams.append("q", freeTextQuery);
-      qParams.append("countrycodes", "br");
-    } else {
-      if (address.street) {
-        qParams.append(
-          "street",
-          `${address.number ? address.number + " " : ""}${address.street}`,
-        );
-      }
-      if (address.city) qParams.append("city", address.city);
-      if (address.state) qParams.append("state", address.state);
-      if (address.cep) qParams.append("postalcode", address.cep);
-      qParams.append("country", "Brazil");
+    // Texto de busca: livre (`query`) ou montado do endereço estruturado
+    // ({ street, number, city, state, cep }).
+    let searchText = freeTextQuery;
+    let cepDigits = "";
+    if (!searchText && address) {
+      const streetLine = [address.street, address.number]
+        .filter(Boolean)
+        .join(", ");
+      searchText = [
+        streetLine,
+        address.neighborhood,
+        address.city,
+        address.state,
+        address.cep,
+        "Brasil",
+      ].filter(Boolean).join(", ");
     }
-    qParams.append("format", "jsonv2");
-    qParams.append("limit", "1");
-    qParams.append("email", CONTACT_EMAIL);
+    const rawCep = address?.cep ?? freeTextQuery;
+    const cepMatch = String(rawCep ?? "").match(/\d{5}-?\d{3}/);
+    if (cepMatch) {
+      cepDigits = cepMatch[0].replace(/\D/g, "");
+    }
 
-    const cacheKey = qParams.toString();
-
-    // Check cache
+    const cacheKey = searchText.toLowerCase();
     const cached = cache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
       return jsonResponse(cached.data);
     }
 
-    // Delay to respect Nominatim 1 req/sec policy across rapid requests
-    // (per instance; global rate limiting would require shared storage).
-    await sleep(1000);
+    let result: GeocodeResult | null = null;
+    const apiKey = Deno.env.get("GEOAPIFY_API_KEY") ?? "";
+    if (apiKey) {
+      result = await fetchGeoapify(searchText, apiKey);
+    } else {
+      // Sem a chave configurada, não derruba o cadastro: registra e
+      // tenta a reserva por CEP.
+      console.error(
+        "geocode-address: segredo GEOAPIFY_API_KEY não configurado no Supabase",
+      );
+    }
 
-    const result = await fetchNominatim(
-      `https://nominatim.openstreetmap.org/search?${cacheKey}`,
-    );
+    if (!result && cepDigits.length === 8) {
+      result = await fetchBrasilApiCep(cepDigits);
+    }
+
     if (result) {
       cache.set(cacheKey, { data: result, timestamp: Date.now() });
     }
