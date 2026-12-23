@@ -1,49 +1,138 @@
-import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+// Geocodificação de endereço via Nominatim (OpenStreetMap), somente para
+// usuários autenticados. Contrato com o cliente:
+//   entrada:  { address: { street, number, city, state, cep } } ou { query }
+//   saída:    { latitude, longitude, displayName, source } ou null (200)
+// Endereço não encontrado e falha transitória do serviço externo respondem
+// null com 200 (registrando o erro no servidor), para nunca derrubar o
+// cadastro de doação no aplicativo.
+import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // Simple in-memory cache for edge function instances (resets when instances are scaled/restarted)
-const cache = new Map<string, { data: any; timestamp: number }>();
+type GeocodeResult = {
+  latitude: number;
+  longitude: number;
+  displayName: string;
+  source: string;
+};
+const cache = new Map<string, { data: GeocodeResult; timestamp: number }>();
 const CACHE_TTL = 1000 * 60 * 60 * 24; // 24 hours
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
 };
 
-serve(async (req) => {
+// Identificação exigida pela política de uso do Nominatim: User-Agent
+// válido com o aplicativo e contato, e e-mail também como parâmetro.
+const CONTACT_EMAIL = "andre.w.souza@outlook.com.br"; // e-mail público de suporte
+const USER_AGENT = `SistemaDeDoacoesApp/1.0 (${CONTACT_EMAIL})`;
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchNominatim(url: string): Promise<GeocodeResult | null> {
+  // Até 2 tentativas para falha transitória (rede, 429, 5xx), respeitando
+  // o limite de 1 requisição/segundo da política do Nominatim.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 6000);
+    try {
+      const response = await fetch(url, {
+        headers: {
+          "User-Agent": USER_AGENT,
+          "Accept": "application/json",
+          "Accept-Language": "pt-BR",
+        },
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        // Corpo truncado só para diagnóstico; sem dados do usuário.
+        const detail = (await response.text().catch(() => "")).slice(0, 200);
+        console.error(
+          `geocode-address: Nominatim HTTP ${response.status} (tentativa ${attempt}): ${detail}`,
+        );
+        const transient = response.status === 429 || response.status >= 500;
+        if (transient && attempt < 2) {
+          await sleep(1100);
+          continue;
+        }
+        return null;
+      }
+
+      const data: unknown = await response.json().catch(() => null);
+      if (!Array.isArray(data)) {
+        console.error("geocode-address: resposta do Nominatim não é uma lista JSON");
+        return null;
+      }
+      if (data.length === 0) {
+        return null; // endereço não encontrado: null com 200, como o cliente espera
+      }
+
+      const latitude = Number.parseFloat(data[0]?.lat);
+      const longitude = Number.parseFloat(data[0]?.lon);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+        console.error("geocode-address: coordenadas inválidas na resposta do Nominatim");
+        return null;
+      }
+      return {
+        latitude,
+        longitude,
+        displayName: String(data[0]?.display_name ?? ""),
+        source: "nominatim",
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(
+        `geocode-address: falha ao consultar o Nominatim (tentativa ${attempt}): ${message}`,
+      );
+      if (attempt < 2) {
+        await sleep(1100);
+        continue;
+      }
+      return null;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+  return null;
+}
+
+Deno.serve(async (req) => {
   // Handle CORS preflight
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
   }
 
   try {
-    // Exige JWT de usuario autenticado (mesmo padrao da funcao delete-user:
-    // validar o token no servidor via auth.getUser). A chave anonima sozinha
-    // nao identifica usuario e e rejeitada, evitando abuso da cota do
+    // Exige JWT de usuário autenticado (mesmo padrão da função delete-user:
+    // validar o token no servidor via auth.getUser). A chave anônima sozinha
+    // não identifica usuário e é rejeitada, evitando abuso da cota do
     // Nominatim por terceiros sem conta.
-    const authorization = req.headers.get('Authorization') ?? '';
+    const authorization = req.headers.get("Authorization") ?? "";
     const supabase = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+      Deno.env.get("SUPABASE_URL") ?? "",
+      Deno.env.get("SUPABASE_ANON_KEY") ?? "",
       { global: { headers: { Authorization: authorization } } },
     );
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) {
-      return new Response(
-        JSON.stringify({ error: 'Unauthorized' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
-    const body = await req.json();
-    const { address, query } = body;
-    const freeTextQuery = typeof query === 'string' ? query.trim() : '';
+    const body = await req.json().catch(() => null);
+    const address = body?.address;
+    const freeTextQuery = typeof body?.query === "string" ? body.query.trim() : "";
 
     if (!address && !freeTextQuery) {
-      return new Response(
-        JSON.stringify({ error: 'Address is required' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ error: "Address is required" }, 400);
     }
 
     // Build Nominatim query
@@ -51,75 +140,48 @@ serve(async (req) => {
     // or structured `address` ({ street, number, city, state, cep }).
     const qParams = new URLSearchParams();
     if (freeTextQuery) {
-      qParams.append('q', freeTextQuery);
-      qParams.append('countrycodes', 'br');
+      qParams.append("q", freeTextQuery);
+      qParams.append("countrycodes", "br");
     } else {
-      if (address.street) qParams.append('street', `${address.number ? address.number + ' ' : ''}${address.street}`);
-      if (address.city) qParams.append('city', address.city);
-      if (address.state) qParams.append('state', address.state);
-      if (address.cep) qParams.append('postalcode', address.cep);
-      qParams.append('country', 'Brazil');
+      if (address.street) {
+        qParams.append(
+          "street",
+          `${address.number ? address.number + " " : ""}${address.street}`,
+        );
+      }
+      if (address.city) qParams.append("city", address.city);
+      if (address.state) qParams.append("state", address.state);
+      if (address.cep) qParams.append("postalcode", address.cep);
+      qParams.append("country", "Brazil");
     }
-    qParams.append('format', 'json');
-    qParams.append('limit', '1');
+    qParams.append("format", "jsonv2");
+    qParams.append("limit", "1");
+    qParams.append("email", CONTACT_EMAIL);
 
     const cacheKey = qParams.toString();
 
     // Check cache
     const cached = cache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
-      return new Response(JSON.stringify(cached.data), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse(cached.data);
     }
 
-    // Add a minimal delay to respect Nominatim 1 req/sec limits across multiple rapid requests 
-    // (This is simple and applies per instance, but global rate limiting requires redis. For this scale, it helps)
-    await new Promise(r => setTimeout(r, 1000));
+    // Delay to respect Nominatim 1 req/sec policy across rapid requests
+    // (per instance; global rate limiting would require shared storage).
+    await sleep(1000);
 
-    // Nominatim URL
-    const nominatimUrl = `https://nominatim.openstreetmap.org/search?${cacheKey}`;
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 seconds timeout
-
-    const response = await fetch(nominatimUrl, {
-      headers: {
-        // Required by Nominatim Policy
-        'User-Agent': 'SistemaDeDoacoesApp/1.0 (andre.w.souza@outlook.com.br)' // E-mail publico de suporte, conforme politica de privacidade
-      },
-      signal: controller.signal
-    });
-
-    clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      throw new Error(`Nominatim responded with status: ${response.status}`);
-    }
-
-    const data = await response.json();
-
-    let result = null;
-    if (data && data.length > 0) {
-      result = {
-        latitude: parseFloat(data[0].lat),
-        longitude: parseFloat(data[0].lon),
-        displayName: data[0].display_name,
-        source: 'nominatim'
-      };
-      
-      // Save to cache
+    const result = await fetchNominatim(
+      `https://nominatim.openstreetmap.org/search?${cacheKey}`,
+    );
+    if (result) {
       cache.set(cacheKey, { data: result, timestamp: Date.now() });
     }
-
-    return new Response(JSON.stringify(result), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
-
+    return jsonResponse(result);
   } catch (error) {
-    return new Response(
-      JSON.stringify({ error: error.message }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    );
+    // Nunca falhar em silêncio: registra no servidor (sem dados pessoais
+    // nem tokens) e responde null para não derrubar o cadastro.
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`geocode-address: erro inesperado: ${message}`);
+    return jsonResponse(null);
   }
 });
