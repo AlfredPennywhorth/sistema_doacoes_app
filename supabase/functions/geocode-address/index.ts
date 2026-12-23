@@ -41,11 +41,18 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function fetchJson(
   url: string,
   provider: string,
+  timeoutMs = 8000,
+  maxAttempts = 2,
 ): Promise<unknown | null> {
-  // Até 2 tentativas para falha transitória (rede, 429, 5xx).
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  // Tentativas para falha transitória (rede, 429, 5xx). Em 23/12/2026 a
+  // Geoapify estourou o limite anterior de 6s nas duas tentativas a partir
+  // desta Edge Function, embora responda em menos de 1s de outras redes:
+  // a rota de saída do Supabase é lenta para esse provedor, então ele usa
+  // uma única tentativa com folga maior em vez de duas curtas.
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const startedAt = Date.now();
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6000);
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(url, {
         headers: { "Accept": "application/json" },
@@ -60,20 +67,24 @@ async function fetchJson(
           `geocode-address: ${provider} HTTP ${response.status} (tentativa ${attempt}): ${detail}`,
         );
         const transient = response.status === 429 || response.status >= 500;
-        if (transient && attempt < 2) {
+        if (transient && attempt < maxAttempts) {
           await sleep(1100);
           continue;
         }
         return null;
       }
 
-      return await response.json().catch(() => null);
+      const data = await response.json().catch(() => null);
+      console.log(
+        `geocode-address: ${provider} respondeu em ${Date.now() - startedAt}ms`,
+      );
+      return data;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(
-        `geocode-address: falha ao consultar ${provider} (tentativa ${attempt}): ${message}`,
+        `geocode-address: falha ao consultar ${provider} (tentativa ${attempt}, ${Date.now() - startedAt}ms): ${message}`,
       );
-      if (attempt < 2) {
+      if (attempt < maxAttempts) {
         await sleep(1100);
         continue;
       }
@@ -100,6 +111,8 @@ async function fetchGeoapify(
   const data = await fetchJson(
     `https://api.geoapify.com/v1/geocode/search?${params.toString()}`,
     "Geoapify",
+    20000,
+    1,
   ) as { results?: Array<Record<string, unknown>> } | null;
 
   const first = data?.results?.[0];
@@ -212,7 +225,7 @@ Deno.serve(async (req) => {
     }
 
     let result: GeocodeResult | null = null;
-    const apiKey = Deno.env.get("GEOAPIFY_API_KEY") ?? "";
+    const apiKey = (Deno.env.get("GEOAPIFY_API_KEY") ?? "").trim();
     if (apiKey) {
       result = await fetchGeoapify(searchText, apiKey);
     } else {
