@@ -1,3 +1,11 @@
+// pushNotifications importa o cliente Supabase; nos testes da lógica pura
+// ele é mockado, como nos demais testes do repositório.
+jest.mock('../src/config/supabase', () => ({
+  supabase: {
+    from: jest.fn(),
+  },
+}));
+
 import {
   resolvePushState,
   urlBase64ToUint8Array,
