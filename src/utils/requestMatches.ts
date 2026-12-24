@@ -39,7 +39,9 @@ export function normalizeWords(text?: string | null): string[] {
     .toLowerCase();
   return plain
     .split(/[^a-z0-9]+/)
-    .filter((word) => word.length >= 3 && !STOPWORDS.has(word))
+    // Sinônimo curto reconhecido (ex.: "tv") sobrevive ao filtro de
+    // tamanho; sem isso, televisão/TV nunca combinaria.
+    .filter((word) => (word.length >= 3 || SYNONYMS.has(word)) && !STOPWORDS.has(word))
     .map((word) => (word.length > 4 && word.endsWith('s') ? word.slice(0, -1) : word))
     .map((word) => SYNONYMS.get(word) ?? word);
 }

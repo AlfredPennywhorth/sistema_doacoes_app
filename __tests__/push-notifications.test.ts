@@ -13,6 +13,7 @@ const baseEnv: PushEnvironment = {
   isIOS: false,
   isStandalone: true,
   hasSubscription: false,
+  subscriptionRegisteredForCurrentUser: false,
   configured: true,
 };
 
@@ -38,9 +39,26 @@ describe('resolvePushState', () => {
     expect(resolvePushState({ ...baseEnv, permission: 'default' })).toBe('default');
     expect(resolvePushState({ ...baseEnv, permission: 'granted' }))
       .toBe('granted-unsubscribed');
-    expect(resolvePushState({ ...baseEnv, permission: 'granted', hasSubscription: true }))
-      .toBe('granted-subscribed');
+    expect(resolvePushState({
+      ...baseEnv,
+      permission: 'granted',
+      hasSubscription: true,
+      subscriptionRegisteredForCurrentUser: true,
+    })).toBe('granted-subscribed');
   });
+
+  it('assinatura de outra conta no mesmo aparelho não conta como ativado', () => {
+    // Troca de conta: o navegador tem assinatura, mas registrada para
+    // outra pessoa. A tela deve oferecer ativar explicitamente aqui,
+    // em vez de mostrar "ativados" com avisos indo para a outra conta.
+    expect(resolvePushState({
+      ...baseEnv,
+      permission: 'granted',
+      hasSubscription: true,
+      subscriptionRegisteredForCurrentUser: false,
+    })).toBe('granted-unsubscribed');
+  });
+});
 });
 
 describe('urlBase64ToUint8Array', () => {

@@ -65,7 +65,7 @@ export default function RequestsScreen() {
             const profile = await getProfile(user.id);
             if (profile?.is_admin) setIsAdmin(true);
 
-            setPushState(await getPushState().catch(() => 'unsupported' as PushState));
+            setPushState(await getPushState(user.id).catch(() => 'unsupported' as PushState));
         } catch (error) {
             console.error(error);
         } finally {
@@ -374,7 +374,7 @@ export default function RequestsScreen() {
         } catch (error) {
             console.error(error);
             showNotice('Avisos', 'Não foi possível ativar os avisos neste aparelho. Tente novamente.');
-            setPushState(await getPushState().catch(() => 'unsupported' as PushState));
+            setPushState(await getPushState(user.id).catch(() => 'unsupported' as PushState));
         } finally {
             setPushBusy(false);
         }
@@ -384,7 +384,7 @@ export default function RequestsScreen() {
         if (pushBusy) return;
         setPushBusy(true);
         try {
-            setPushState(await disablePushNotifications());
+            setPushState(await disablePushNotifications(user?.id));
         } catch (error) {
             console.error(error);
             showNotice('Avisos', 'Não foi possível desativar os avisos neste aparelho. Tente novamente.');

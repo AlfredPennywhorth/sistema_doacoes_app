@@ -31,6 +31,12 @@ describe('normalizeWords', () => {
     expect(normalizeWords('Mesa e Cadeiras')).toEqual(['mesa', 'cadeira']);
     expect(normalizeWords('Guarda-roupas')).toEqual(['guarda', 'roupa']);
   });
+
+  it('preserva sinônimo curto reconhecido (TV vira televisão)', () => {
+    expect(normalizeWords('TV')).toEqual(['televisao']);
+    expect(normalizeWords('Televisão 43 polegadas')).toContain('televisao');
+    expect(normalizeWordsServer('TV')).toEqual(['televisao']);
+  });
 });
 
 describe('findDonationMatches', () => {
@@ -68,6 +74,19 @@ describe('findDonationMatches', () => {
     expect(matches).toHaveLength(1);
   });
 
+  it('reconhece TV x televisão nos dois sentidos', () => {
+    expect(findDonationMatches(
+      [request({ category: 'OUTROS', title: 'TV' })],
+      [donation({ category: 'OUTROS', title: 'Televisão 43 polegadas', description: '' })],
+      ME,
+    )).toHaveLength(1);
+    expect(findDonationMatches(
+      [request({ category: 'OUTROS', title: 'Televisão' })],
+      [donation({ category: 'OUTROS', title: 'TV 32', description: '' })],
+      ME,
+    )).toHaveLength(1);
+  });
+
   it('ignora a própria doação, pedido fechado e item indisponível', () => {
     expect(findDonationMatches([request()], [donation({ user_id: ME })], ME)).toEqual([]);
     expect(findDonationMatches([request({ status: 'fulfilled' })], [donation()], ME)).toEqual([]);
@@ -98,6 +117,8 @@ describe('paridade cliente (cartão) x servidor (push)', () => {
     { nome: 'roupeiro combina com guarda-roupas', req: request({ title: 'Guarda-roupas' }), don: donation({ title: 'Roupeiro 6 portas', description: '' }), combina: true },
     { nome: 'geladeira combina com refrigerador', req: request({ category: 'LINHA BRANCA', title: 'Geladeira' }), don: donation({ category: 'LINHA BRANCA', title: 'Refrigerador', description: '' }), combina: true },
     { nome: 'mesa combina com mesa e cadeiras', req: request({ title: 'Mesa e cadeiras' }), don: donation({ title: 'Mesa de jantar', description: '' }), combina: true },
+    { nome: 'TV combina com televisão', req: request({ category: 'OUTROS', title: 'TV' }), don: donation({ category: 'OUTROS', title: 'Televisão 43 polegadas', description: '' }), combina: true },
+    { nome: 'televisão combina com TV', req: request({ category: 'OUTROS', title: 'Televisão' }), don: donation({ category: 'OUTROS', title: 'TV 32', description: '' }), combina: true },
     { nome: 'pedido atendido não combina', req: request({ status: 'fulfilled' }), don: donation(), combina: false },
     { nome: 'item reservado não combina', req: request(), don: donation({ status: 'reserved' }), combina: false },
   ];
@@ -110,7 +131,7 @@ describe('paridade cliente (cartão) x servidor (push)', () => {
   });
 
   it('normalização idêntica nos dois lados', () => {
-    for (const texto of ['Mesa e Cadeiras', 'Guarda-roupas', 'ÓRGÃO ELETRÔNICO', 'Geladeira frost-free']) {
+    for (const texto of ['Mesa e Cadeiras', 'Guarda-roupas', 'ÓRGÃO ELETRÔNICO', 'Geladeira frost-free', 'TV', 'Televisão 43 polegadas']) {
       expect(normalizeWordsServer(texto)).toEqual(normalizeWords(texto));
     }
   });

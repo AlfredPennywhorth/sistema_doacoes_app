@@ -32,6 +32,10 @@ export type PushEnvironment = {
   isIOS: boolean;
   isStandalone: boolean;
   hasSubscription: boolean;
+  // A assinatura do navegador está registrada para o usuário atual?
+  // Em aparelho compartilhado, ela pode ser de outra conta que entrou
+  // antes: nesse caso os avisos iriam para os pedidos da outra pessoa.
+  subscriptionRegisteredForCurrentUser: boolean;
   configured: boolean;
 };
 
@@ -45,7 +49,12 @@ export function resolvePushState(env: PushEnvironment): PushState {
   if (!env.configured) return 'not-configured';
   if (env.permission === 'denied') return 'denied';
   if (env.permission !== 'granted') return 'default';
-  return env.hasSubscription ? 'granted-subscribed' : 'granted-unsubscribed';
+  // Só é "ativado" se a assinatura deste aparelho estiver registrada
+  // para o usuário atual; senão, oferece ativar explicitamente aqui
+  // (a ativação reaproveita ou renova a assinatura na conta atual).
+  return env.hasSubscription && env.subscriptionRegisteredForCurrentUser
+    ? 'granted-subscribed'
+    : 'granted-unsubscribed';
 }
 
 export function urlBase64ToUint8Array(base64Url: string): Uint8Array {
@@ -61,7 +70,10 @@ function vapidPublicKey(): string {
   return (process.env.EXPO_PUBLIC_VAPID_PUBLIC_KEY ?? '').trim();
 }
 
-function detectEnvironment(hasSubscription: boolean): PushEnvironment {
+function detectEnvironment(
+  hasSubscription: boolean,
+  subscriptionRegisteredForCurrentUser = false,
+): PushEnvironment {
   const isWeb = Platform.OS === 'web' && typeof window !== 'undefined';
   const nav = isWeb ? (window.navigator as any) : null;
   const userAgent = nav?.userAgent ?? '';
@@ -81,6 +93,7 @@ function detectEnvironment(hasSubscription: boolean): PushEnvironment {
     isIOS,
     isStandalone,
     hasSubscription,
+    subscriptionRegisteredForCurrentUser,
     configured: vapidPublicKey().length > 0,
   };
 }
@@ -93,9 +106,28 @@ async function currentSubscription(): Promise<PushSubscription | null> {
   return await registration.pushManager.getSubscription();
 }
 
-export async function getPushState(): Promise<PushState> {
+/**
+ * Estado dos avisos neste aparelho para o usuário atual. Sem usuário
+ * logado, nunca reporta "ativado": a assinatura do navegador pode ser
+ * de outra conta. Com usuário, confere se o endpoint está registrado
+ * para ele (o RLS só deixa ver as próprias linhas, então assinatura de
+ * outra conta aparece como não registrada e a tela oferece ativar).
+ */
+export async function getPushState(userId?: string | null): Promise<PushState> {
   const subscription = await currentSubscription().catch(() => null);
-  return resolvePushState(detectEnvironment(subscription !== null));
+  let registeredForCurrentUser = false;
+  if (subscription && userId) {
+    const { data, error } = await supabase
+      .from('push_subscriptions')
+      .select('id')
+      .eq('endpoint', subscription.endpoint)
+      .eq('user_id', userId)
+      .maybeSingle();
+    registeredForCurrentUser = !error && data !== null;
+  }
+  return resolvePushState(
+    detectEnvironment(subscription !== null, registeredForCurrentUser),
+  );
 }
 
 async function saveSubscription(userId: string, subscription: PushSubscription): Promise<void> {
@@ -150,7 +182,7 @@ export async function enablePushNotifications(
 ): Promise<PushState> {
   // Sem await antes do pedido de permissão quando a tela já sabe o estado:
   // no Safari, o pedido precisa nascer direto do toque da pessoa.
-  const before = knownState ?? await getPushState();
+  const before = knownState ?? await getPushState(userId);
   if (before === 'unsupported' || before === 'ios-install-required' || before === 'not-configured') {
     return before;
   }
@@ -169,7 +201,7 @@ export async function enablePushNotifications(
 }
 
 /** Desativa neste aparelho: apaga a assinatura no servidor e no navegador. */
-export async function disablePushNotifications(): Promise<PushState> {
+export async function disablePushNotifications(userId?: string | null): Promise<PushState> {
   const subscription = await currentSubscription().catch(() => null);
   if (subscription) {
     await supabase
@@ -178,5 +210,5 @@ export async function disablePushNotifications(): Promise<PushState> {
       .eq('endpoint', subscription.endpoint);
     await subscription.unsubscribe().catch(() => false);
   }
-  return await getPushState();
+  return await getPushState(userId);
 }
