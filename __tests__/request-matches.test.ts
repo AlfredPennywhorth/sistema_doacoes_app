@@ -142,7 +142,7 @@ describe('paridade cliente (cartão) x servidor (push)', () => {
       request({ id: 'b' }) as any,
       request({ id: 'c', user_id: 'outra-pessoa' }) as any,
     ]);
-    expect([...grouped.keys()].sort()).toEqual([ME, 'outra-pessoa']);
+    expect([...grouped.keys()].sort()).toEqual([ME, 'outra-pessoa'].sort());
     expect(grouped.get(ME)?.map((r) => r.id)).toEqual(['a', 'b']);
   });
 });
