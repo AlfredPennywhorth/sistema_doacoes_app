@@ -157,10 +157,7 @@ export const createDonation = async (itemData) => {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return { error: 'Não autenticado' };
 
-    const { data, error } = await supabase.rpc(
-        'create_donation_with_pickup_details',
-        buildCreateDonationParams(itemData)
-    );
+    const { data, error } = await supabase.rpc('create_donation_with_pickup_details', buildCreateDonationParams(itemData));
 
     if (error) { console.error('Erro ao criar doação via RPC', error); return { error: error.message }; }
     
