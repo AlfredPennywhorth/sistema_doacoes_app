@@ -59,7 +59,6 @@ describe('resolvePushState', () => {
     })).toBe('granted-unsubscribed');
   });
 });
-});
 
 describe('urlBase64ToUint8Array', () => {
   it('decodifica base64url sem padding (formato da chave VAPID)', () => {
