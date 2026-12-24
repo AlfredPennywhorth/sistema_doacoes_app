@@ -126,31 +126,38 @@ export const getDonationById = async (id) => {
     return item;
 };
 
+// Monta os 19 parâmetros da RPC de criação de doação. Nenhum pode ir
+// undefined: parâmetro undefined some do JSON e o PostgREST não encontra
+// a função ("Could not find the function ... in the schema cache").
+// O formulário entrega o ponto de referência como `reference`
+// (StructuredAddress), então ele é mapeado aqui para p_reference_point.
+export const buildCreateDonationParams = (itemData) => ({
+    p_title: itemData.title ?? null,
+    p_description: itemData.description ?? null,
+    p_category: itemData.category ?? null,
+    p_image_url: itemData.image_url ?? null,
+    p_warehouse_id: itemData.warehouse_id ?? null,
+    p_cep: itemData.cep ?? null,
+    p_street: itemData.street ?? null,
+    p_number: itemData.number ?? null,
+    p_complement: itemData.complement ?? null,
+    p_neighborhood: itemData.neighborhood ?? null,
+    p_city: itemData.city ?? null,
+    p_state: itemData.state ?? null,
+    p_reference_point: itemData.reference_point ?? itemData.reference ?? null,
+    p_latitude: itemData.latitude ?? null,
+    p_longitude: itemData.longitude ?? null,
+    p_instructions: itemData.pickup_instructions ?? null,
+    p_ttl_days: itemData.ttl_days ?? 7,
+    p_is_urgent: Boolean(itemData.is_urgent),
+    p_request_id: itemData.request_id ?? null
+});
+
 export const createDonation = async (itemData) => {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return { error: 'Não autenticado' };
 
-    const { data, error } = await supabase.rpc('create_donation_with_pickup_details', {
-        p_title: itemData.title,
-        p_description: itemData.description,
-        p_category: itemData.category,
-        p_image_url: itemData.image_url,
-        p_warehouse_id: itemData.warehouse_id,
-        p_cep: itemData.cep,
-        p_street: itemData.street,
-        p_number: itemData.number,
-        p_complement: itemData.complement,
-        p_neighborhood: itemData.neighborhood,
-        p_city: itemData.city,
-        p_state: itemData.state,
-        p_reference_point: itemData.reference_point,
-        p_latitude: itemData.latitude,
-        p_longitude: itemData.longitude,
-        p_instructions: itemData.pickup_instructions,
-        p_ttl_days: itemData.ttl_days ?? 7,
-        p_is_urgent: Boolean(itemData.is_urgent),
-        p_request_id: itemData.request_id ?? null
-    });
+    const { data, error } = await supabase.rpc('create_donation_with_pickup_details', buildCreateDonationParams(itemData));
 
     if (error) { console.error('Erro ao criar doação via RPC', error); return { error: error.message }; }
     
