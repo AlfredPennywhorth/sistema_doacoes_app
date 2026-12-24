@@ -25,6 +25,15 @@ export const PrivacyPolicyContent = () => {
         e fotos de doações publicadas.
       </Text>
       <Text style={styles.bullet}>
+        - <Text style={styles.bold}>Avisos no Aparelho (opcional)</Text>: Se
+        você ativar os avisos na aba Pedidos, guardamos a assinatura técnica
+        de notificação do seu aparelho para avisar quando aparecer uma doação
+        que pode atender ao seu pedido. A notificação não leva endereço nem
+        telefone. Desativar os avisos ou excluir a conta apaga essa
+        assinatura; a entrega é feita pelo serviço de notificações do seu
+        navegador (Google, Apple ou Mozilla).
+      </Text>
+      <Text style={styles.bullet}>
         - <Text style={styles.bold}>Localização</Text>:
       </Text>
       <Text style={styles.subBullet}>

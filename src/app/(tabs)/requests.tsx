@@ -1,6 +1,9 @@
 import { useAuth } from '@/hooks/useAuth';
-import { confirmItemCollection, createItemRequest, deleteItemRequest, getItemRequests, getMyDonations, getMyReservations, getProfile, releaseItem } from '@/services/databaseService';
+import { confirmItemCollection, createItemRequest, deleteItemRequest, getDonations, getItemRequests, getMyDonations, getMyReservations, getProfile, releaseItem } from '@/services/databaseService';
 import { confirmAction, showNotice } from '@/utils/dialog';
+import { findDonationMatches } from '@/utils/requestMatches';
+import { disablePushNotifications, enablePushNotifications, getPushState } from '@/utils/pushNotifications';
+import type { PushState } from '@/utils/pushNotifications';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
@@ -27,6 +30,10 @@ export default function RequestsScreen() {
     const [requests, setRequests] = useState<any[]>([]);
     const [myReservations, setMyReservations] = useState<any[]>([]);
     const [myDonations, setMyDonations] = useState<any[]>([]);
+    const [availableDonations, setAvailableDonations] = useState<any[]>([]);
+    const [dismissedMatches, setDismissedMatches] = useState<Set<string>>(new Set());
+    const [pushState, setPushState] = useState<PushState>('unsupported');
+    const [pushBusy, setPushBusy] = useState(false);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [modalVisible, setModalVisible] = useState(false);
@@ -42,17 +49,23 @@ export default function RequestsScreen() {
         if (!user) return;
         setLoading(true);
         try {
-            const [reqs, resvs, dons] = await Promise.all([
+            const [reqs, resvs, dons, available] = await Promise.all([
                 getItemRequests(),
                 getMyReservations(user.id),
-                getMyDonations(user.id)
+                getMyDonations(user.id),
+                // Para avisar o solicitante de doação que combina com o pedido
+                // dele; se essa consulta falhar, a tela segue sem o aviso.
+                getDonations().catch(() => [])
             ]);
             setRequests(reqs);
             setMyReservations(resvs);
             setMyDonations(dons);
+            setAvailableDonations(available);
 
             const profile = await getProfile(user.id);
             if (profile?.is_admin) setIsAdmin(true);
+
+            setPushState(await getPushState(user.id).catch(() => 'unsupported' as PushState));
         } catch (error) {
             console.error(error);
         } finally {
@@ -303,15 +316,146 @@ export default function RequestsScreen() {
         </TouchableOpacity>
     );
 
+    // Aviso ao solicitante: doação disponível que combina com pedido aberto
+    // dele (mesma categoria e palavra do título). Aparece no topo da lista
+    // ao abrir/voltar à aba; dispensar vale só para esta sessão, e o aviso
+    // some sozinho quando o item é reservado ou o pedido é atendido/excluído.
+    const donationMatches = useMemo(
+        () => findDonationMatches(requests, availableDonations, user?.id)
+            .filter((match) => !dismissedMatches.has(match.donation.id)),
+        [requests, availableDonations, user?.id, dismissedMatches]
+    );
+
+    const renderMatch = ({ item }: { item: any }) => (
+        <View style={[styles.card, styles.matchCard]}>
+            <View style={styles.cardHeader}>
+                <View style={[styles.tag, { backgroundColor: '#def7ec' }]}>
+                    <Text style={[styles.tagText, { color: '#03543f' }]}>DOAÇÃO DISPONÍVEL PARA VOCÊ</Text>
+                </View>
+                <TouchableOpacity
+                    onPress={() => setDismissedMatches((prev) => new Set(prev).add(item.donation.id))}
+                    accessibilityRole="button"
+                    accessibilityLabel="Dispensar aviso desta doação"
+                >
+                    <MaterialIcons name="close" size={18} color="#64748b" />
+                </TouchableOpacity>
+            </View>
+            <Text style={styles.cardTitle}>{item.donation.title}</Text>
+            <Text style={styles.cardDesc}>
+                Há uma doação que pode atender ao seu pedido: {item.requests.map((r: any) => r.title).join(', ')}.
+                Quem reservar primeiro fica com o item.
+            </Text>
+            <View style={styles.actionRow}>
+                <TouchableOpacity
+                    style={[styles.acceptBtn, { backgroundColor: '#059669' }]}
+                    onPress={() => router.push(`/donate/${item.donation.id}`)}
+                >
+                    <MaterialIcons name="volunteer-activism" size={16} color="#fff" />
+                    <Text style={styles.acceptText}>Ver doação</Text>
+                </TouchableOpacity>
+            </View>
+        </View>
+    );
+
+    // Aviso push neste aparelho: só faz sentido para quem tem pedido aberto.
+    // A permissão é pedida no toque do botão, nunca ao abrir a tela.
+    const hasOpenOwnRequest = useMemo(
+        () => requests.some((request) => request.user_id === user?.id && request.status === 'open'),
+        [requests, user?.id]
+    );
+    const showPushCard = hasOpenOwnRequest &&
+        pushState !== 'unsupported' && pushState !== 'not-configured';
+
+    const handleEnablePush = async () => {
+        if (!user || pushBusy) return;
+        setPushBusy(true);
+        try {
+            setPushState(await enablePushNotifications(user.id, pushState));
+        } catch (error) {
+            console.error(error);
+            showNotice('Avisos', 'Não foi possível ativar os avisos neste aparelho. Tente novamente.');
+            setPushState(await getPushState(user.id).catch(() => 'unsupported' as PushState));
+        } finally {
+            setPushBusy(false);
+        }
+    };
+
+    const handleDisablePush = async () => {
+        if (pushBusy) return;
+        setPushBusy(true);
+        try {
+            setPushState(await disablePushNotifications(user?.id));
+        } catch (error) {
+            console.error(error);
+            showNotice('Avisos', 'Não foi possível desativar os avisos neste aparelho. Tente novamente.');
+        } finally {
+            setPushBusy(false);
+        }
+    };
+
+    const renderPushCard = () => {
+        if (pushState === 'ios-install-required') {
+            return (
+                <View style={[styles.card, styles.pushCard]}>
+                    <Text style={styles.cardTitle}>Receber aviso no iPhone</Text>
+                    <Text style={styles.cardDesc}>
+                        Para avisarmos mesmo com o aplicativo fechado, adicione o aplicativo à
+                        tela inicial (Compartilhar → Adicionar à Tela de Início), abra pelo ícone
+                        e ative os avisos aqui.
+                    </Text>
+                </View>
+            );
+        }
+        if (pushState === 'denied') {
+            return (
+                <View style={[styles.card, styles.pushCard]}>
+                    <Text style={styles.cardTitle}>Avisos bloqueados neste aparelho</Text>
+                    <Text style={styles.cardDesc}>
+                        As notificações estão bloqueadas para este aplicativo. Para receber aviso
+                        quando aparecer uma doação que pode atender ao seu pedido, libere as
+                        notificações nas configurações do aparelho ou do navegador.
+                    </Text>
+                </View>
+            );
+        }
+        const active = pushState === 'granted-subscribed';
+        return (
+            <View style={[styles.card, styles.pushCard]}>
+                <Text style={styles.cardTitle}>
+                    {active ? 'Avisos ativados neste aparelho' : 'Receber aviso neste aparelho'}
+                </Text>
+                <Text style={styles.cardDesc}>
+                    {active
+                        ? 'Quando aparecer uma doação que pode atender ao seu pedido, avisamos mesmo com o aplicativo fechado.'
+                        : 'Ative para avisarmos, mesmo com o aplicativo fechado, quando aparecer uma doação que pode atender ao seu pedido.'}
+                </Text>
+                <View style={styles.actionRow}>
+                    <TouchableOpacity
+                        style={[styles.acceptBtn, active && styles.pushDisableBtn, pushBusy && { opacity: 0.6 }]}
+                        disabled={pushBusy}
+                        onPress={active ? handleDisablePush : handleEnablePush}
+                    >
+                        <MaterialIcons name={active ? 'notifications-off' : 'notifications-active'} size={16} color={active ? '#003366' : '#fff'} />
+                        <Text style={[styles.acceptText, active && { color: '#003366' }]}>
+                            {pushBusy ? 'Aguarde...' : active ? 'Desativar avisos' : 'Ativar avisos'}
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+            </View>
+        );
+    };
+
     // Cada seção guarda a origem do registro: um pedido próprio (item_requests,
     // status 'open') não pode ser renderizado como doação própria (items),
     // senão o status 'open' cai no rótulo 'DOADO' de renderMyDonation.
     const combinedData = useMemo(() => [
+        ...(showPushCard ? [{ type: 'push', id: 'push-card', _kind: 'push' }] : []),
+        ...(donationMatches.length > 0 ? [{ type: 'header', title: 'Doações que podem atender você' }, ...donationMatches.map((match) => ({ ...match, id: match.donation.id, _kind: 'match' }))] : []),
         ...(myReservations.length > 0 ? [{ type: 'header', title: 'Reservados para Você' }, ...myReservations.map((item) => ({ ...item, _kind: 'reservation' }))] : []),
         ...(myDonations.length > 0 ? [{ type: 'header', title: 'Suas Doações' }, ...myDonations.map((item) => ({ ...item, _kind: 'donation' }))] : []),
         { type: 'header', title: 'Pedidos da Comunidade' },
         ...requests.map((item) => ({ ...item, _kind: 'request' }))
-    ], [myReservations, myDonations, requests]);
+    ], [showPushCard, donationMatches, myReservations, myDonations, requests]);
 
     return (
         <SafeAreaView style={styles.container}>
@@ -354,6 +498,12 @@ export default function RequestsScreen() {
                     renderItem={({ item }) => {
                         if (item.type === 'header') {
                             return <Text style={styles.sectionHeader}>{item.title}</Text>;
+                        }
+                        if (item._kind === 'push') {
+                            return renderPushCard();
+                        }
+                        if (item._kind === 'match') {
+                            return renderMatch({ item });
                         }
                         if (item._kind === 'donation') {
                             return renderMyDonation({ item });
@@ -469,6 +619,9 @@ const styles = StyleSheet.create({
 
     sectionHeader: { fontSize: 14, fontWeight: 'bold', color: '#64748b', textTransform: 'uppercase', letterSpacing: 1, marginTop: 24, marginBottom: 16 },
     reservationCard: { borderLeftWidth: 4, borderLeftColor: '#003366', backgroundColor: '#f0f9ff' },
+    matchCard: { borderLeftWidth: 4, borderLeftColor: '#059669', backgroundColor: '#ecfdf5' },
+    pushCard: { borderLeftWidth: 4, borderLeftColor: '#003366', backgroundColor: '#eff6ff' },
+    pushDisableBtn: { backgroundColor: '#e2e8f0' },
     locationInfo: { flexDirection: 'row', gap: 8, marginVertical: 12, backgroundColor: 'rgba(0,51,102,0.05)', padding: 12, borderRadius: 12 },
     locationTitle: { fontSize: 10, fontWeight: 'bold', color: '#64748b', marginBottom: 2 },
     locationText: { fontSize: 13, color: '#1e293b', lineHeight: 18 },
