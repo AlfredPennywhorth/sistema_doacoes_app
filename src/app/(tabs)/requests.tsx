@@ -179,8 +179,15 @@ export default function RequestsScreen() {
     const renderItem = ({ item }: { item: any }) => (
         <View style={styles.card}>
             <View style={styles.cardHeader}>
-                <View style={styles.tag}>
-                    <Text style={styles.tagText}>{item.category}</Text>
+                <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    <View style={styles.tag}>
+                        <Text style={styles.tagText}>{item.category}</Text>
+                    </View>
+                    {item.status === 'open' && (
+                        <View style={[styles.tag, { backgroundColor: '#fef3c7' }]}>
+                            <Text style={[styles.tagText, { color: '#92400e' }]}>AGUARDANDO DOAÇÕES</Text>
+                        </View>
+                    )}
                 </View>
                 <Text style={styles.date}>{new Date(item.created_at).toLocaleDateString()}</Text>
             </View>
@@ -189,7 +196,9 @@ export default function RequestsScreen() {
             <View style={styles.requesterInfo}>
                 <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <MaterialIcons name="person" size={14} color="#64748b" />
-                    <Text style={styles.requesterName}>{item.requester?.name || 'Alguém'} está precisando</Text>
+                    <Text style={styles.requesterName}>
+                        {item.user_id === user?.id ? 'Você está precisando' : `${item.requester?.name || 'Alguém'} está precisando`}
+                    </Text>
                 </View>
                 {(item.user_id === user?.id || isAdmin) && (
                     <TouchableOpacity onPress={() => handleDeleteRequest(item.id)} style={styles.deleteRequestBtn}>
@@ -294,11 +303,14 @@ export default function RequestsScreen() {
         </TouchableOpacity>
     );
 
+    // Cada seção guarda a origem do registro: um pedido próprio (item_requests,
+    // status 'open') não pode ser renderizado como doação própria (items),
+    // senão o status 'open' cai no rótulo 'DOADO' de renderMyDonation.
     const combinedData = useMemo(() => [
-        ...(myReservations.length > 0 ? [{ type: 'header', title: 'Reservados para Você' }, ...myReservations] : []),
-        ...(myDonations.length > 0 ? [{ type: 'header', title: 'Suas Doações' }, ...myDonations] : []),
+        ...(myReservations.length > 0 ? [{ type: 'header', title: 'Reservados para Você' }, ...myReservations.map((item) => ({ ...item, _kind: 'reservation' }))] : []),
+        ...(myDonations.length > 0 ? [{ type: 'header', title: 'Suas Doações' }, ...myDonations.map((item) => ({ ...item, _kind: 'donation' }))] : []),
         { type: 'header', title: 'Pedidos da Comunidade' },
-        ...requests
+        ...requests.map((item) => ({ ...item, _kind: 'request' }))
     ], [myReservations, myDonations, requests]);
 
     return (
@@ -335,7 +347,7 @@ export default function RequestsScreen() {
             ) : (
                 <FlatList
                     data={combinedData}
-                    keyExtractor={(item, index) => item.id ? item.id.toString() : `header-${index}`}
+                    keyExtractor={(item, index) => item.id ? `${item._kind}-${item.id}` : `header-${index}`}
                     contentContainerStyle={styles.list}
                     onRefresh={onRefresh}
                     refreshing={refreshing}
@@ -343,10 +355,10 @@ export default function RequestsScreen() {
                         if (item.type === 'header') {
                             return <Text style={styles.sectionHeader}>{item.title}</Text>;
                         }
-                        if (item.user_id === user?.id) {
+                        if (item._kind === 'donation') {
                             return renderMyDonation({ item });
                         }
-                        return item.requested_by === user?.id && item.status === 'reserved'
+                        return item._kind === 'reservation'
                             ? renderReservation({ item })
                             : renderItem({ item });
                     }}
