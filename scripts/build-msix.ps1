@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = "1.0.1.0",
+    [string]$Version = "1.0.2.0",
     [string]$OutputDir = "msix-output",
     [string]$SourceIcon = ""
 )
@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 
 # 1. Validar formato da versao (Major.Minor.Build.Revision)
 if ($Version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
-    throw "Versao invalida: '$Version'. Use o formato numerico de 4 partes (ex.: 1.0.1.0)."
+    throw "Versao invalida: '$Version'. Use o formato numerico de 4 partes (ex.: 1.0.2.0)."
 }
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -156,7 +156,8 @@ $manifestContent = @"
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
-  IgnorableNamespaces="uap uap10">
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap10 rescap">
 
   <Identity
     Name="AndrWilliamdeSouza.SistemadeDoaes"
@@ -204,6 +205,10 @@ $manifestContent = @"
       </uap:VisualElements>
     </Application>
   </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
 </Package>
 "@
 
